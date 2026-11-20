@@ -153,14 +153,14 @@ clear
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Get version
-VERSION="0.0.1"
+VERSION="0.1.0"
 if [ -f "$SCRIPT_DIR/apps/cli/dist/index.js" ]; then
   VERSION=$(cd "$SCRIPT_DIR" && node -e "
     const fs = require('fs');
     const src = fs.readFileSync('apps/cli/src/index.ts','utf8');
     const m = src.match(/\\.version\\(['\"]([^'\"]+)/);
-    if(m) console.log(m[1]); else console.log('0.0.1');
-  " 2>/dev/null || echo "0.0.1")
+    if(m) console.log(m[1]); else console.log('0.1.0');
+  " 2>/dev/null || echo "0.1.0")
 fi
 
 echo ""

@@ -7,15 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-20
+
+First tagged release since the initial publication. Release binaries of the native reasoner
+addon are now built and published by CI, so installing from a release no longer needs a local
+Rust toolchain.
+
 ### Changed
 - **Behaviour change: webhooks no longer get host tools by default.** A webhook turn now gets no host tool (`exec`, `fs_*`, `cron_manage`, `hostOnly` tools), not even with approval and not through the allow-list, exactly like a non-owner person in a chat: webhook text often comes from third parties and the answer goes back to the caller. An existing webhook that reads files or runs commands must be recreated or edited in `scheduler/webhooks.json` with `"allowHostTools": true`; new webhooks accept the field via `POST /api/webhooks` and `ontofelia webhooks create` (default off, must be a boolean). The flag is read only from the stored webhook definition, never from the request; anything but a literal `true` is off. Paired devices (nodes) are unchanged. See `docs/tools-and-security.md`, section "Who gets host tools".
 - **Cognitive layer on by default for new installs.** A new install (self graph seeded in that boot, nothing else of the agent in the store) starts with every cognitive flag on except `flagRetention`, `flagInitiative` and `flagPreferenceConsolidation`. Upgrading changes nothing: an existing install keeps its flags and opts in with the owner command `/cog defaults apply` (`/cog defaults` shows the difference first). Rollback: `/cog flag <name> off` or `/cog cycle off`; nothing is deleted by turning it off. See `docs/cognitive-architecture/09-integration-and-migration.md` section 7.
+- Fresh installs get always-on supervision again (cron watchdog plus `@reboot`); the watchdog prefers the systemd user unit and never restarts a gateway owned by another user.
+- Documentation correctness pass: `cli.md`, `api.md` and `configuration.md` now match the code; the broken Docker deployment instructions were replaced by a pointer to the native install; an Updating section was added to the deployment guide.
+- `ontofelia rebuild` runs `pnpm install --frozen-lockfile` first when dependencies changed, and stops without building or restarting if that install fails.
+- Removed config keys and CLI flags that had no effect (`messages.*`, `routing.*`, `commands.*`, `session.scope`, `security.requireGuardian`, `onboard --install-daemon`, `gateway start --verbose`, `status --usage`). Existing config files that still contain the keys keep loading.
+- Debug output on stdout (agent debug events, raw inbound Telegram updates) is now opt-in with `ONTOFELIA_AGENT_DEBUG=1`.
+- The config writer keeps the file mode, symbolic links and the quote style of the existing file.
+- `storeFact` persists the Oxigraph store once per fact instead of up to five times.
+- All workspace packages carry one version; `@ontofelia/reasoner` moved from `1.0.0` to `0.1.0`. It is not published to a registry and is only consumed inside this workspace.
 
 ### Fixed
 - **An approved ontology proposal now takes effect.** Approving a proposal, rolling back and starting the gateway load the active ontology version into the graph `urn:<agent>:ontology`; before, the version only existed as a file and no reader saw it, so a declared `owl:FunctionalProperty` never changed belief revision. The functional-property check, the label lookup, the parser context, conflict detection and `ontology_inspect` read the graph. See `docs/knowledge-graph-concept.md`.
 - `ontology_propose` with `autoApprove` no longer approves for every caller: it takes the verified owner in a live conversation; for anyone else the proposal stays pending and the tool result says so.
 - The Oxigraph adapter's `deleteGraph` no longer fails for a graph that does not exist.
 - The boot log line for the cognitive defaults names every flag that stays off, taken from the list itself.
+- `agentId: "default"` is resolved consistently, so CLI-created cron jobs reach a real agent.
+- Plugins installed into `~/.ontofelia/plugins` are loaded (they stay untrusted: registered, not auto-executed).
+- `daemon install` wrote a systemd unit that pointed at `dist/dist/index.js`.
+- `exec` kills the whole process tree on timeout and honours long timeouts.
+- Fresh Codex installs work: the ChatGPT account id is sent as a header and native builds are approved so `better-sqlite3` compiles.
+- The reasoner loads its TTL in memory and runs inference asynchronously, so materialisation no longer blocks the event loop; literal objects are passed to the reasoner as literals, so a literal that looks like an IRI no longer loses its inference.
+- Tool-timeout cancellation and type-aware entity matching.
+- Concurrent build or install runs in one workspace are refused instead of overlapping.
+- The model is told that corrections supersede earlier facts automatically; `memory_retract` stays for explicit forgetting, and it deletes only the evidence of the claims it removes.
+- Best-effort failures in the knowledge engine and the semantic parser are logged instead of swallowed, and the parser uses the chat model and never sends an unknown model id.
+- Errors thrown while streaming a model answer are handled like stream error events and fall back correctly.
+- The knowledge store is never dropped without a non-empty backup.
+- Reply images are uploaded for non-owners only from the workspace, a guardian approval request is shown only in the conversation that raised it, and an owner notification is never addressed to a non-owner.
 
 ### Added
 - **Preference consolidation** (`flagPreferenceConsolidation`, off by default, not part of `/cog defaults`). A button choice a user repeated over the same alternatives (an inline-button offer and the same user's later press, Telegram) is promoted into that user's own graph as a `core:preference` fact, inside the daily `/cog consolidate-episodes` job. Needs 3 choices in 2 independent session/day groups, is blocked by a contradicting recent choice, a consistent later shift to another value withdraws the earlier preference for the same offer (belief revision, recorded as a `consolidation-superseded` episode), never touches the worldview or another user, and never counts Guardian approval buttons. See `docs/cognitive-architecture/05-episodic-memory.md` section 6.5.
@@ -23,8 +50,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bench/inproc_bench.mjs` takes `--async-threshold=N`, times the catch-up and reports peak RSS.
 - `/cog defaults` and `/cog defaults apply` (owner only).
 - Soak metrics in `/cog health` (owner only): persist latency p50 and p95, graph sizes per family, impasse rate per 100 cycles, dumps per turn.
+- **Governed autonomy (feature-flagged, off by default).** Behaviour directives and drives are typed individuals in the knowledge graph and render into a binding prompt block; an initiative runtime can run unattended cognitive cycles over the goal stack, limited to a restricted tool set enforced at execution time; owner notifications follow a graph-governed, auditable policy; `/goals` and `/initiative` make the agent's intentions inspectable.
+- **Persona lifecycle.** A non-destructive self-graph re-seed from the bootstrap, a sharpened self-model and onboarding persona, and a `/reseed-persona` chat command: the persona can be updated without a factory reset, and learned facts survive.
+- **Vault-LD import and export.** `ontofelia vault import` (dry run by default) reads an Obsidian-style notes folder into the knowledge graph; `ontofelia vault export <dir>` writes accepted vault claims back as notes, and the two round-trip. Routes: `/api/knowledge/vault-import` and `/api/knowledge/vault-export`.
+- **Read-only SPARQL endpoint** with a closed allow-list of graphs (the shared vocabulary and, per agent, worldview, schema, inferred, self and skills). Graphs that hold any user's private data are never served.
+- **Optional on-disk store.** The new `@ontofelia/disk-store` package is a native persistent RDF store behind a config switch; factory reset and the knowledge backup honour it.
+- **Telegram liveness.** A typing indicator plus a throttled live status message with the cognitive phase and a growing tool checklist while a task runs. Telegram now has `channels.telegram.ownerId`: the owner keeps owner rights, other approved users get their own identity.
+- **Local-first providers.** Real Ollama support and custom OpenAI-compatible endpoints; the onboarding crash with them is fixed.
+- **Model selection.** Model ids are validated against the provider list, `/model` and the web UI settings panel keep an explicit "Set anyway" step for unlisted ids, and `/model` edits the config file without losing comments or formatting.
+- `/api/status` reports semantic parser failure counters.
+- `examples/`: copy-paste recipes that show provenance, truth maintenance and multi-valued facts against a live gateway.
+- Issue templates and a roadmap that matches the work in progress.
+- **CI-built reasoner binaries.** The N-API addon is compiled from source on Linux and Windows for every push, and a `v*` tag publishes a GitHub Release with the changelog section as notes and both binaries attached. See `docs/releasing.md`.
 
-## [0.1.0] - 2026-06
+### Security
+- Gateway authentication follows the matched route instead of the raw URL.
+- Unauthenticated node pairing is bounded: one request per socket, at most 20 pending, 10-minute expiry, validated name and surfaces.
+- Every value the knowledge engine writes into or reads back into SPARQL is validated; vault import refuses hostile values instead of aborting.
+- A non-owner's facts stay out of the shared worldview unless the user stated them about others.
+- Host tools (`exec`, `fs_*` and other host-only tools) are reserved for the owner on chat channels; on Telegram only the configured owner gets owner rights and guardian approval buttons.
+- Patched vulnerable dependencies (fastify, sharp, `@fastify/static` 10, and overrides for undici, `@fastify/busboy`, fast-uri, find-my-way, qs).
+- The Fuseki download is verified against a pinned SHA-512 before unpacking.
+- Full-history secret scanning (gitleaks) runs as a CI gate.
+- Broader dangerous-command heuristics with human-readable labels in the guardian.
+
+## [0.0.1] - 2026-06-26
 
 ### Added
 - **Release Readiness (REL-1..14):**
@@ -32,7 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Improved install robustness by requiring Node >= 20, rewriting the onboard/gateway quickstart, and adding `.env.example`.
   - Added runtime smoke tests.
   - Added privacy graph-isolation regression tests.
-- **Guardian / Telegram Approval (OPRO #958):**
+- **Guardian / Telegram approval:**
   - Dangerous tools now route to a human-in-the-loop approval flow instead of hard-deny.
   - Added Telegram Approve/Deny inline buttons.
   - Added "Approve all for this task" session auto-approve feature.
@@ -45,7 +95,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Correctness Fixes:**
   - Truth-maintenance now respects `owl:FunctionalProperty`, preserving multi-valued facts.
   - Owner-to-person entity resolution correctly uses `owl:sameAs`.
-- **Guardian / Telegram Approval (OPRO #958):**
+- **Guardian / Telegram approval:**
   - Fixed callback handler registration via adapter.
   - Fixed `exec` tool current working directory default.
 - **Agent Autonomy:**

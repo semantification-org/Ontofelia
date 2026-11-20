@@ -118,7 +118,7 @@ if (!$SCRIPT_DIR) {
 }
 
 # Determine Version from CLI package or fallback
-$VERSION = "0.0.1"
+$VERSION = "0.1.0"
 $cliIndexPath = Join-Path $SCRIPT_DIR "apps\cli\src\index.ts"
 if (Test-Path $cliIndexPath) {
     try {

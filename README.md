@@ -20,7 +20,7 @@ An open-source, self-hosted agent gateway that gives your AI a persistent identi
 
 ---
 
-> ## ⚠️ v0.0.1 — early research preview
+> ## ⚠️ v0.1.0 — early research preview
 >
 > Ontofelia is an **active research project** in **neuro-symbolic AI**: it studies whether coupling an
 > LLM with an OWL reasoner and a *governed* RDF knowledge graph yields a more reliable agent than an
@@ -370,6 +370,7 @@ ontofelia/
 | [API Reference](docs/api.md) | HTTP and WebSocket API documentation |
 | [CLI Reference](docs/cli.md) | All CLI commands |
 | [Deployment](docs/deployment.md) | Production deployment guide |
+| [Releasing](docs/releasing.md) | How a release is cut: version, changelog, tag, CI |
 | [Interface Contracts](docs/interfaces.md) | TypeScript interfaces for all adapter boundaries |
 | [Cognitive Architecture](docs/cognitive-architecture/README.md) | The cognitive layer: specification, flags, default-on rollout, rollback, migration |
 | [Initiative Architecture](docs/initiative-architecture.md) | Governed autonomy: goal wakes, mandates, guards, owner notification |

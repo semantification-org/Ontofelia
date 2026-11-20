@@ -71,7 +71,7 @@ export default async function systemRoutes(fastify: FastifyInstance, ctx: Gatewa
     return {
       running: true,
       uptime: process.uptime(),
-      version: '0.0.1',
+      version: '0.1.0',
       bind: config.gateway.bind,
       port: config.gateway.port,
       agents: { total: agents.size, running: Array.from(agents.values()).filter(a => a.lifecycle === 'running').length },
@@ -86,7 +86,7 @@ export default async function systemRoutes(fastify: FastifyInstance, ctx: Gatewa
   });
 
   fastify.get('/api/version', async () => {
-    return { version: '0.0.1', build: 'dev', node: process.version, platform: process.platform };
+    return { version: '0.1.0', build: 'dev', node: process.version, platform: process.platform };
   });
 
   fastify.get('/api/channels', async () => {
