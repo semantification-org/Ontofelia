@@ -24,6 +24,7 @@ Rust toolchain.
 - The config writer keeps the file mode, symbolic links and the quote style of the existing file.
 - `storeFact` persists the Oxigraph store once per fact instead of up to five times.
 - All workspace packages carry one version; `@ontofelia/reasoner` moved from `1.0.0` to `0.1.0`. It is not published to a registry and is only consumed inside this workspace.
+- The README now states that the evaluation pilot gave Ontofelia pre-parsed facts, so the LLM parser was not in the measured path.
 
 ### Fixed
 - **An approved ontology proposal now takes effect.** Approving a proposal, rolling back and starting the gateway load the active ontology version into the graph `urn:<agent>:ontology`; before, the version only existed as a file and no reader saw it, so a declared `owl:FunctionalProperty` never changed belief revision. The functional-property check, the label lookup, the parser context, conflict detection and `ontology_inspect` read the graph. See `docs/knowledge-graph-concept.md`.
