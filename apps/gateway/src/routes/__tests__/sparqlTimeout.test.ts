@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import Fastify, { FastifyInstance } from 'fastify';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -237,16 +237,30 @@ describe('OxigraphQueryExecutor', { timeout: SLOW_RUNNER_TIMEOUT_MS }, () => {
     }
   });
 
-  it('closes the worker when the app closes', async () => {
+  it('closes the executor and ends its worker when the app closes', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sparql-exec-'));
     const store = await makeStore(dir);
+    // Pass-through spy: the real close() still runs; the wrapper only records that it was
+    // called and picks up the worker it is about to terminate, so its exit can be awaited.
+    const realClose = OxigraphQueryExecutor.prototype.close;
+    let workerExited: Promise<void> | undefined;
+    const closeSpy = vi.spyOn(OxigraphQueryExecutor.prototype, 'close').mockImplementation(function (this: OxigraphQueryExecutor) {
+      const worker = (this as unknown as { worker: NodeJS.EventEmitter | null }).worker;
+      if (worker) workerExited = new Promise<void>((resolve) => worker.once('exit', () => resolve()));
+      return realClose.call(this);
+    });
     const app = Fastify();
     await app.register(memoryRoutes, { triplestore: store } as unknown as GatewayContext);
     await app.ready();
     try {
       expect((await app.inject({ method: 'POST', url: '/api/knowledge/sparql', payload: { query: CHEAP } })).statusCode).toBe(200);
-      await app.close(); // would hang if the worker kept the process or the hook were missing
+      expect(closeSpy).not.toHaveBeenCalled();
+      await app.close();
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+      expect(workerExited, 'the query started a worker that close() saw').toBeDefined();
+      await workerExited; // resolves only if the worker thread really ended
     } finally {
+      closeSpy.mockRestore();
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });

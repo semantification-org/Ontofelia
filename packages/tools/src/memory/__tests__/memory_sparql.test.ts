@@ -1,14 +1,20 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemorySparqlTool } from '../memory_sparql.js';
 import { TriplestoreAdapter } from '@ontofelia/core';
 
 describe('MemorySparqlTool Validation', () => {
-  const mockAdapter = {
-    ask: vi.fn().mockResolvedValue(true),
-    query: vi.fn().mockResolvedValue({ type: 'bindings', bindings: [] }),
-  } as unknown as TriplestoreAdapter;
+  // Fresh mock and tool for every test, so a call count never depends on an earlier test.
+  let mockAdapter: { ask: ReturnType<typeof vi.fn>; query: ReturnType<typeof vi.fn> };
+  let tool: MemorySparqlTool;
 
-  const tool = new MemorySparqlTool(mockAdapter);
+  beforeEach(() => {
+    mockAdapter = {
+      ask: vi.fn().mockResolvedValue(true),
+      query: vi.fn().mockResolvedValue({ type: 'bindings', bindings: [] }),
+    };
+    tool = new MemorySparqlTool(mockAdapter as unknown as TriplestoreAdapter);
+  });
+
   const ctx = {
     agentId: 'test',
     sessionId: 's1',
@@ -22,14 +28,14 @@ describe('MemorySparqlTool Validation', () => {
     const query = 'SELECT ?s ?p ?o WHERE { GRAPH <urn:test:worldview> { ?s ?p ?o } }';
     const res = await tool.execute({ query }, ctx);
     expect(res.success).toBe(true);
-    expect(mockAdapter.query).toHaveBeenCalled();
+    expect(mockAdapter.query).toHaveBeenCalledTimes(1);
   });
 
   it('allows valid ASK query', async () => {
     const query = 'ASK { GRAPH <urn:test:worldview> { ?s ?p ?o } }';
     const res = await tool.execute({ query }, ctx);
     expect(res.success).toBe(true);
-    expect(mockAdapter.ask).toHaveBeenCalled();
+    expect(mockAdapter.ask).toHaveBeenCalledTimes(1);
   });
 
   it('blocks INSERT query', async () => {
@@ -67,6 +73,7 @@ describe('MemorySparqlTool Validation', () => {
     expect(res.error).toMatch(/blocked/i);
     const select = await tool.execute({ query: 'SELECT garbage { GRAPH <urn:test:user:bob> ' }, ctx);
     expect(select.success).toBe(false);
-    expect(mockAdapter.query).toHaveBeenCalledTimes(1);
+    expect(mockAdapter.query).not.toHaveBeenCalled();
+    expect(mockAdapter.ask).not.toHaveBeenCalled();
   });
 });

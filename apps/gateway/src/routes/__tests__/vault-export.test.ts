@@ -6,7 +6,7 @@ import { join, dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { startGateway } from '../../index.js';
 import { getDefaultConfig } from '@ontofelia/config';
-import { KnowledgeEngine } from '@ontofelia/semantic-memory';
+import { GraphUriResolver, KnowledgeEngine } from '@ontofelia/semantic-memory';
 
 const FIXTURE = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -76,10 +76,15 @@ describe('GET /api/knowledge/vault-export', () => {
     engine = seen[0];
     expect(engine).toBeDefined();
     const ctx = { agentId: 'ontofelia', sessionId: 's1', isOwner: false, userId: 'alice' };
-    await engine!.storeFact({ subject: 'Anna', subjectType: 'Person', predicate: 'livesIn', object: 'Cologne',
+    const worldviewWrite = await engine!.storeFact({ subject: 'Anna', subjectType: 'Person', predicate: 'livesIn', object: 'Cologne',
       objectType: 'Concept', sourceKind: 'user', status: 'accepted' } as never, ctx);
-    await engine!.storeFact({ subject: 'me', subjectType: 'Person', predicate: 'secretNote', object: 'SecretCanary',
+    const personalWrite = await engine!.storeFact({ subject: 'me', subjectType: 'Person', predicate: 'secretNote', object: 'SecretCanary',
       objectType: 'literal', sourceKind: 'user', status: 'accepted' } as never, { ...ctx, isOwner: true });
+    // Both writes must have stored something, or the negative checks below would be vacuous.
+    expect(worldviewWrite.success).toBe(true);
+    expect(worldviewWrite.claimUri).toBeDefined();
+    expect(personalWrite.success).toBe(true);
+    expect(personalWrite.claimUri).toBeDefined();
 
     const res = await get();
     expect(res.statusCode).toBe(200);
@@ -96,11 +101,22 @@ describe('GET /api/knowledge/vault-export', () => {
     const all = JSON.stringify(body);
     for (const canary of ['Cologne', 'livesIn', 'SecretCanary', 'secretNote']) expect(all).not.toContain(canary);
 
-    // Not vacuous: the canaries really are in the store, claimed as user facts.
-    const claims = await engine!.selectExplicitGraphs(`SELECT ?c WHERE { GRAPH <urn:ontofelia:claims> {
-      ?c <urn:shared:ontology#claimObject> ?o ; <urn:shared:ontology#sourceKind> "user" .
-      FILTER(CONTAINS(STR(?o), "Cologne") || CONTAINS(STR(?o), "SecretCanary")) } }`);
-    expect(claims.length).toBeGreaterThanOrEqual(1);
+    // Not vacuous: each canary is in the store on its own, in the graph it was meant for,
+    // and has its own user-sourced claim.
+    const inGraph = async (graph: string, needle: string) =>
+      engine!.selectExplicitGraphs(`SELECT ?o WHERE { GRAPH <${graph}> { ?s ?p ?o
+        FILTER(CONTAINS(STR(?o), "${needle}")) } }`);
+    expect(await inGraph(GraphUriResolver.getWorldviewGraph('ontofelia'), 'Cologne')).not.toHaveLength(0);
+    expect(await inGraph(GraphUriResolver.getUserGraph('ontofelia', 'alice'), 'SecretCanary')).not.toHaveLength(0);
+    // Each canary sits only in its intended graph.
+    expect(await inGraph(GraphUriResolver.getUserGraph('ontofelia', 'alice'), 'Cologne')).toHaveLength(0);
+    expect(await inGraph(GraphUriResolver.getWorldviewGraph('ontofelia'), 'SecretCanary')).toHaveLength(0);
+    for (const [needle, claimUri] of [['Cologne', worldviewWrite.claimUri], ['SecretCanary', personalWrite.claimUri]]) {
+      const claims = await engine!.selectExplicitGraphs(`SELECT ?c WHERE { GRAPH <urn:ontofelia:claims> {
+        ?c <urn:shared:ontology#claimObject> ?o ; <urn:shared:ontology#sourceKind> "user" .
+        FILTER(CONTAINS(STR(?o), "${needle}")) } }`);
+      expect(claims.map((row) => row.c.value), `claim for ${needle}`).toEqual([claimUri]);
+    }
   });
 
   it('returns 404 for an unknown agent', async () => {

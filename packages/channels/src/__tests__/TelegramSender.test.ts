@@ -33,6 +33,8 @@ describe('resolveTelegramSender', () => {
   });
 
   it('a malformed owner id never makes anybody the owner by accident', () => {
+    // This only checks the normaliser; the resolver's treatment of a malformed owner id is
+    // covered, and currently reproduced as a defect, in TelegramSender.repro.test.ts.
     expect(normalizeTelegramOwnerId('abc')).toBeUndefined();
     expect(normalizeTelegramOwnerId(undefined)).toBeUndefined();
     expect(normalizeTelegramOwnerId(' 42 ')).toBe('42');
