@@ -277,13 +277,12 @@ describeUnix('updateConfigField keeps file mode and symbolic links', () => {
     });
 
     it('still creates a missing config', async () => {
-      // A new config gets the mode a plain write would: 0o666 under the umask.
+      // A new config is private (0o600), independent of the umask.
       const um = process.umask(0o022);
       try {
         await updateConfigField(configPath, 'provider.defaultModel', 'fresh');
         expect(JSON5.parse(await fs.readFile(configPath, 'utf-8')).provider.defaultModel).toBe('fresh');
-        expect((await fs.stat(configPath)).mode & 0o777).toBe(0o666 & ~0o022);
-        expect((await fs.stat(configPath)).mode & 0o777).toBe(0o644);
+        expect((await fs.stat(configPath)).mode & 0o777).toBe(0o600);
         expect(await leftovers(tmpDir)).toEqual([]);
       } finally {
         process.umask(um);

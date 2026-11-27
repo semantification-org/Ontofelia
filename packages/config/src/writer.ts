@@ -1,10 +1,9 @@
 import JSON5 from 'json5';
 import * as fs from 'fs/promises';
-import * as path from 'node:path';
-import { randomBytes } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { configSchema } from './schema.js';
 import { setJson5Value } from './json5Edit.js';
+import { resolveWriteTarget, writeFileAtomic } from './atomicWrite.js';
 
 function setField(obj: Record<string, unknown>, parts: string[], value: unknown): Record<string, unknown> {
   // Deep-clone before mutating so the original stays untouched.
@@ -18,32 +17,6 @@ function setField(obj: Record<string, unknown>, parts: string[], value: unknown)
   }
   current[parts[parts.length - 1]] = value;
   return clone;
-}
-
-const MAX_SYMLINK_HOPS = 40;
-
-// Follow symbolic links (also chains and relative links into other directories) so the write
-// lands on the final target and the link itself stays a link. A dangling link resolves to the
-// path it points at, which is then created. A path that does not exist is returned as is.
-async function resolveWriteTarget(configPath: string): Promise<string> {
-  let current = configPath;
-  for (let hops = 0; hops <= MAX_SYMLINK_HOPS; hops++) {
-    let st;
-    try {
-      st = await fs.lstat(current);
-    } catch (e: unknown) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
-        return current;
-      }
-      throw e;
-    }
-    if (!st.isSymbolicLink()) {
-      return current;
-    }
-    const linkTarget = await fs.readlink(current);
-    current = path.resolve(path.dirname(current), linkTarget);
-  }
-  throw new Error('Config not written: too many symbolic links');
 }
 
 export async function updateConfigField(
@@ -118,33 +91,6 @@ export async function updateConfigField(
     }
   }
 
-  // 6. Write atomically: temp file next to the target (same filesystem), then rename.
-  // Exclusive create. An existing config gets a private 0o600 temp file and an explicit chmod to
-  // its old mode. A new config is created with 0o666, so the umask yields the same mode a plain
-  // write would; it is not chmodded, and no process-wide umask is read (that call is deprecated).
-  const tmpPath = `${targetPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
-  const handle = await fs.open(tmpPath, 'wx', mode === undefined ? 0o666 : 0o600);
-  try {
-    try {
-      await handle.writeFile(newText, 'utf-8');
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    if (mode !== undefined) {
-      // Explicit chmod, so the result does not depend on the umask.
-      await fs.chmod(tmpPath, mode);
-    }
-    await fs.rename(tmpPath, targetPath);
-  } catch (e: unknown) {
-    // On any failure before the rename the config is untouched; remove our own temp file.
-    try {
-      await fs.unlink(tmpPath);
-    } catch (unlinkError: unknown) {
-      if ((unlinkError as NodeJS.ErrnoException).code !== 'ENOENT') {
-        throw e;
-      }
-    }
-    throw e;
-  }
+  // 6. Write atomically; an existing config keeps its mode, a new one is private (0o600).
+  await writeFileAtomic(targetPath, newText, { mode });
 }

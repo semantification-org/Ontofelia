@@ -5,6 +5,7 @@ import JSON5 from 'json5';
 import { defu } from 'defu';
 import { Result, ok, err, OntofeliaError, createLogger } from '@ontofelia/core';
 import { configSchema, OntofeliaConfig, ValidationError } from './schema.js';
+import { PRIVATE_FILE_MODE, resolveWriteTarget, writeFileAtomic } from './atomicWrite.js';
 
 export * from './schema.js';
 export * from './writer.js';
@@ -110,20 +111,32 @@ export async function saveConfig(config: OntofeliaConfig, configPath: string = D
   
   await fs.mkdir(dir, { recursive: true });
   
-  // Create backup if file exists
+  // Resolve symbolic links so the write lands on the target and the link stays a link. An
+  // existing config keeps its mode; a new one is private (0o600).
+  const targetPath = await resolveWriteTarget(configPath);
+  let mode: number | undefined;
   try {
-    const stats = await fs.stat(configPath);
+    const stats = await fs.stat(targetPath);
     if (stats.isFile()) {
+      mode = stats.mode & 0o7777;
+      // Timestamped backup with the mode of the original.
       const backupPath = `${configPath}.backup.${Date.now()}`;
-      await fs.copyFile(configPath, backupPath);
-      logger.info(`Created config backup at ${backupPath}`);
+      try {
+        await fs.copyFile(targetPath, backupPath);
+        await fs.chmod(backupPath, mode);
+        logger.info(`Created config backup at ${backupPath}`);
+      } catch (e: unknown) {
+        logger.warn({ err: e }, 'Failed to create config backup');
+        // The copy may exist with a default mode; never leave it more open than needed.
+        await fs.chmod(backupPath, PRIVATE_FILE_MODE).catch(() => undefined);
+      }
     }
   } catch (e: unknown) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
       logger.warn({ err: e }, 'Failed to create config backup');
     }
   }
-  
-  await fs.writeFile(configPath, content, 'utf-8');
+
+  await writeFileAtomic(targetPath, content, { mode });
   logger.info(`Saved config to ${configPath}`);
 }
