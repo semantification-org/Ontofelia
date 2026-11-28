@@ -1,17 +1,12 @@
 /**
- * Repro: a malformed owner id turns every approved sender into the owner.
+ * Guards: a configured but malformed owner id makes nobody the owner.
  *
- * `normalizeTelegramOwnerId('abc')` returns `undefined`, and
- * `resolveTelegramSender` reads `undefined` as "no owner configured" (legacy
- * mode: everybody is the owner). A configured but malformed owner id therefore
- * grants owner rights to any sender instead of to nobody. The regular config
- * schema rejects such a value, so this is reachable only through a config that
- * bypasses validation; the code path itself is wrong all the same.
- *
- * The `it.fails` cases state the intended behaviour (nobody becomes the owner)
- * and pass only while the defect exists. When it is fixed they fail: flip them
- * to plain `it`. The plain `it` controls show that a valid owner id still makes
- * exactly that sender the owner.
+ * `normalizeTelegramOwnerId('abc')` returns `undefined`, which must not be read
+ * as "no owner configured" (legacy mode: everybody is the owner). An unset owner
+ * id is legacy mode; a set but malformed one fails closed, so every approved
+ * sender is a non-owner. The regular config schema rejects such a value, so it
+ * is reachable only through a config that bypasses validation. The controls show
+ * that a valid owner id still makes exactly that sender the owner.
  */
 import { describe, it, expect } from 'vitest';
 import type { MessageEnvelope } from '@ontofelia/core';
@@ -41,13 +36,13 @@ const dm = (fromId: number) => ({
 }) as never;
 
 describe('a malformed owner id never makes anybody the owner', () => {
-  it.fails('resolver: no sender becomes the owner when the owner id is malformed', () => {
+  it('resolver: no sender becomes the owner when the owner id is malformed', () => {
     for (const bad of MALFORMED) {
       expect(resolveTelegramSender(FRIEND, 'bob', bad as string)?.isOwner ?? false, `owner id ${JSON.stringify(bad)}`).toBe(false);
     }
   });
 
-  it.fails('adapter: an approved sender is not delivered as the owner when the owner id is malformed', async () => {
+  it('adapter: an approved sender is not delivered as the owner when the owner id is malformed', async () => {
     const { adapter, seen } = await makeAdapter({ ownerId: 'abc' }, [FRIEND]);
     await adapter.handleMessage(dm(Number(FRIEND)));
     expect(seen.every((e) => e.sender.isOwner === false)).toBe(true);

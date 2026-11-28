@@ -249,7 +249,11 @@ export async function startGateway(config: OntofeliaConfig): Promise<FastifyInst
       if (!res.target && !warnedNoOwnerTarget) {
         warnedNoOwnerTarget = true;
         logger.warn(
-          res.reason === 'ambiguous-allowlist'
+          res.reason === 'invalid-owner-id'
+            ? 'Proactive notifications are suppressed: channels.telegram.ownerId is set but is not a ' +
+                'valid Telegram user id, so nobody has owner rights. Fix channels.telegram.ownerId or set ' +
+                'notifications.target or channels.telegram.ownerChatId.'
+            : res.reason === 'ambiguous-allowlist'
             ? 'Proactive notifications need an explicit owner target: multiple telegram users are ' +
                 'allowlisted and none is designated as owner. Set notifications.target or ' +
                 'channels.telegram.ownerChatId — no notification will be delivered until then.'

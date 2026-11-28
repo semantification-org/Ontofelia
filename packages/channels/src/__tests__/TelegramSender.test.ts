@@ -33,10 +33,21 @@ describe('resolveTelegramSender', () => {
   });
 
   it('a malformed owner id never makes anybody the owner by accident', () => {
-    // This only checks the normaliser; the resolver's treatment of a malformed owner id is
-    // covered, and currently reproduced as a defect, in TelegramSender.repro.test.ts.
     expect(normalizeTelegramOwnerId('abc')).toBeUndefined();
     expect(normalizeTelegramOwnerId(undefined)).toBeUndefined();
     expect(normalizeTelegramOwnerId(' 42 ')).toBe('42');
+    for (const bad of ['abc', '12 3', '-5', '1.5', 0, -7, 1.5]) {
+      const s = resolveTelegramSender('555', 'bob', bad as string);
+      expect(s?.isOwner, `owner id ${JSON.stringify(bad)}`).toBe(false);
+      expect(s?.id, `owner id ${JSON.stringify(bad)}`).toBe('telegram:555');
+    }
+  });
+
+  it('an unset owner id is legacy mode: every approved sender is the owner', () => {
+    for (const unset of [undefined, null, '', '  ']) {
+      const s = resolveTelegramSender('555', 'bob', unset as unknown as string);
+      expect(s?.isOwner, `owner id ${JSON.stringify(unset)}`).toBe(true);
+      expect(s?.id).toBe('owner');
+    }
   });
 });
