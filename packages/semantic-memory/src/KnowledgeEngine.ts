@@ -1771,6 +1771,7 @@ export class KnowledgeEngine {
     claim: { claimUri: string; objectTriple: string; assertedInGraph: string },
     agentId: string,
     supersedingClaimUri: string,
+    opts: { skipRetraction?: boolean } = {},
   ): Promise<boolean> {
     const now = new Date().toISOString();
     const conflictsGraph = GraphUriResolver.getConflictsGraph(agentId);
@@ -1861,7 +1862,10 @@ export class KnowledgeEngine {
       // entailment still independently derivable is excluded by the diff,
       // so we never over-retract. Without this step the inferred graph
       // accumulates stale conclusions after every belief revision.
-      if (this.reasoner && retired) {
+      // When the reasoning gate deferred this write, the inferred graphs are
+      // marked stale and the catch-up rebuilds them from the facts, which
+      // drops this triple's entailments; no reasoner run happens here.
+      if (this.reasoner && retired && !opts.skipRetraction) {
         try {
           const scope = GraphUriResolver.getInferenceScope(agentId, claim.assertedInGraph);
           const stale = await this.reasoner.materialize([retired], scope.aboxGraphs);
@@ -2448,6 +2452,12 @@ export class KnowledgeEngine {
   // retired, so the old claim can point forward to it; createClaim below
   // stores the claim under exactly this URI.
   const newClaimUri = this.claimService.mintClaimUri();
+  // Reasoning gate (off unless the owner sets `reasoning/asyncThreshold`): on a
+  // large graph the synchronous materialisation is skipped and a background
+  // catch-up rebuilds the inferred graphs later. Decided once, before the
+  // belief revision, so a superseding write skips the reasoner too.
+  const deferMaterialization = this.reasoner !== undefined && status === 'accepted'
+    && await this.shouldDeferMaterialization(context.agentId, targetGraph);
   if (status === 'accepted') {
     // Only supersede when the predicate IS functional (owl:FunctionalProperty)
     // or there is a genuine logical contradiction. Multi-valued / time-
@@ -2460,7 +2470,9 @@ export class KnowledgeEngine {
       );
       if (conflicting.length > 0) {
         for (const c of conflicting) {
-          if (await this.retireSupersededClaim(c, context.agentId, newClaimUri)) {
+          if (await this.retireSupersededClaim(
+            c, context.agentId, newClaimUri, { skipRetraction: deferMaterialization },
+          )) {
             supersededClaims.push(c.claimUri);
           }
         }
@@ -2475,11 +2487,6 @@ export class KnowledgeEngine {
   // empty. That is why the inferred graph stayed dead even though the
   // reasoner itself works.
   let inferredTriples: Array<{ subject: string; predicate: string; object: unknown }> = [];
-  // Reasoning gate (off unless the owner sets `reasoning/asyncThreshold`): on a
-  // large graph the synchronous materialisation is skipped and a background
-  // catch-up rebuilds the inferred graphs later.
-  const deferMaterialization = this.reasoner !== undefined && status === 'accepted'
-    && await this.shouldDeferMaterialization(context.agentId, targetGraph);
   if (this.reasoner && status === 'accepted' && !deferMaterialization) {
     const inputTriple: Triple = {
       subject: subject.uri,
