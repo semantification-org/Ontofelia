@@ -1,17 +1,17 @@
 /**
- * Repro: the retention sweep erases the consolidation ledger.
+ * Regression guard: the retention sweep keeps the consolidation ledger.
  *
  * The preference consolidation withdraws an earlier preference of the same
  * signature only if its claim hash is in the ledger, and the ledger is read
- * from the `consolidation-promoted` episodes. With retention enabled those
- * episodes are collapsed into a daily summary after the cold age (90 days by
- * default) and the summary keeps no hash, while the promoted fact stays in the
- * user graph. When new choices later qualify another value for the same
- * alternatives, the old preference is no longer withdrawn and two
- * contradicting preferences stand.
+ * from the `consolidation-promoted` episodes. The retention sweep used to
+ * collapse those episodes into a daily summary (cold age) or reduce them to a
+ * tombstone (frozen age), losing the hash while the promoted fact stayed in the
+ * user graph; a later shift then left two contradicting preferences standing.
+ * The sweep now leaves the ledger episodes alone in every tier.
  *
- * The test asserts the correct behaviour (only the new preference stands) and
- * is marked `it.fails` while the defect is there, so the suite stays green.
+ * The tests assert that a shift still withdraws the old preference after a
+ * sweep at cold age and at frozen age, and that other episodes are still
+ * collapsed or reduced (so the sweep demonstrably ran).
  * Real OxigraphAdapter, real KnowledgeEngine, real EpisodicMemory; explicit
  * times, no sleeping.
  */
@@ -93,9 +93,10 @@ describe('retention and the promotion ledger', { timeout: 60_000 }, () => {
 
     if (retentionDays !== null) {
       const report = await em.retentionTick(new Date(T0 + retentionDays * DAY), { enabled: true });
-      expect(report.deleted).toBeGreaterThan(0);
-      // Positive control: the ledger entry of A is gone, the fact of A is still there.
-      expect((await em.activePromotedHashes('anna')).has(hashOf('/model a'))).toBe(false);
+      // Positive control: the sweep reduced other episodes.
+      expect(report.deleted + report.frozen).toBeGreaterThan(0);
+      // The ledger entry of A and the fact of A are both still there.
+      expect((await em.activePromotedHashes('anna')).has(hashOf('/model a'))).toBe(true);
       expect(await prefObjects()).toEqual([objA]);
     }
 
@@ -110,8 +111,21 @@ describe('retention and the promotion ledger', { timeout: 60_000 }, () => {
     expect(await prefObjects()).toEqual([objB]);
   });
 
-  it.fails('after retention has collapsed the promotion episode, a consistent shift still withdraws A', async () => {
+  it('after a cold-age retention sweep, a consistent shift still withdraws A', async () => {
     await shiftAfter(100);
     expect(await prefObjects()).toEqual([objB]);
+  });
+
+  it('after a frozen-age retention sweep, the ledger is intact, other episodes are reduced, and the shift withdraws A', async () => {
+    await shiftAfter(400);
+    expect(await prefObjects()).toEqual([objB]);
+    // Positive control: non-ledger episodes of the same age are frozen tombstones.
+    const frozen = (await store.query(
+      `SELECT (COUNT(?ep) AS ?n) WHERE { GRAPH <urn:${AGENT}:cog:episodic> { ?ep <urn:shared:ontology#cog/frozen> ?f } }`,
+    )).bindings?.[0]?.n?.value;
+    expect(Number(frozen)).toBeGreaterThan(0);
+    // The ledger episodes themselves were not frozen.
+    expect((await em.activePromotedHashes('anna')).has(hashOf('/model a'))).toBe(false);
+    expect((await em.activePromotedHashes('anna')).has(hashOf('/model b'))).toBe(true);
   });
 });

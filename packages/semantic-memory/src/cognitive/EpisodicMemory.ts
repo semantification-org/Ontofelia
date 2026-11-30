@@ -719,7 +719,10 @@ export class EpisodicMemory {
   /**
    * Read the minimal per-episode facts the retention sweep needs. Skips episodes
    * already reduced to Frozen (they carry `cogt:frozen` and lack `occurredAt`),
-   * which keeps the sweep idempotent.
+   * which keeps the sweep idempotent. The consolidation ledger episodes
+   * (`consolidation-promoted`, `consolidation-superseded`) are left out: they
+   * hold no message text, only a claim hash tag, and the promotion ledger is
+   * read from them, so no tier may collapse or reduce them.
    */
   private async readForRetention(): Promise<RetentionRecord[]> {
     const graph = this.graphUri();
@@ -731,6 +734,10 @@ export class EpisodicMemory {
           OPTIONAL { ?ep <${COGT}sessionId>     ?sessionId . }
           OPTIONAL { ?ep <${COGT}payload>       ?payload . }
           FILTER NOT EXISTS { ?ep <${COGT}frozen> ?f . }
+          FILTER NOT EXISTS {
+            ?ep <${COGT}episodeType> ?ledgerType .
+            FILTER (?ledgerType IN ("consolidation-promoted", "consolidation-superseded"))
+          }
         }
       }`);
     return (res.bindings ?? []).map((r) => ({
