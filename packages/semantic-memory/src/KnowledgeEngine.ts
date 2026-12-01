@@ -2323,6 +2323,24 @@ export class KnowledgeEngine {
     return { outcome: 'promoted', claimUri: committed.claimUri, targetGraph };
   }
 
+  /** The accepted claim pattern 3 minted for one promotion hash in the user's graph, if any (read-only). */
+  async findConsolidatedPreferenceClaim(p: {
+    agentId: string; userKey: string; subjectUri: string; predicateUri: string; claimHash: string;
+  }): Promise<string | undefined> {
+    if (p.userKey === '' || p.userKey === 'all' || !/^[0-9a-f]{64}$/.test(p.claimHash)) return undefined;
+    const ONT = 'urn:shared:ontology#';
+    const found = await this.triplestore.query(`
+      SELECT ?c WHERE { GRAPH ${sparqlIri(GraphUriResolver.getClaimsGraph(p.agentId))} {
+        ?c a <${ONT}Claim> ; <${ONT}claimSubject> ${sparqlIri(p.subjectUri)} ;
+           <${ONT}claimPredicate> ${sparqlIri(p.predicateUri)} ;
+           <${ONT}assertedInGraph> ${sparqlIri(this.assertGraph(GraphUriResolver.getUserGraph(p.agentId, p.userKey)))} ;
+           <${ONT}sourceKind> "consolidation-preference" ;
+           <${ONT}ingestionRunId> ${sparqlStringLiteral(`consolidation:${p.claimHash}`)} ;
+           <${ONT}status> "accepted" .
+      } } ORDER BY ?c LIMIT 1`);
+    return found.bindings?.[0]?.['c']?.value;
+  }
+
   /**
    * Withdraw preferences the preference consolidation (pattern 3) promoted
    * earlier, because a different value now supersedes them: each is retired

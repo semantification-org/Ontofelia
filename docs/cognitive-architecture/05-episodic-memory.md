@@ -437,8 +437,12 @@ With the flag off nothing is read or written.
   source wrote is untouched. A system withdrawal is not a user retraction: it
   releases the value's ledger entry, so a later consistent shift back promotes it
   again, while a preference retracted by hand does not come back.
+  A shift interrupted after the new value was written is completed by the next
+  run: it writes the missing promotion episode and withdraws the earlier value
+  (counted as `alreadyPromoted` or `alreadyPresent` and `superseded`, not as
+  `promoted`); a complete shift writes nothing again.
 - **Not done.** A user already holding two preferences from before the shift
-  rule is not repaired (withdrawal happens only on a new promotion). Retraction
+  rule is not repaired (withdrawal happens only for a qualified value). Retraction
   through `memory_retract` removes the triple from the user graph like any other
   fact.
 ---

@@ -1,20 +1,19 @@
 /**
- * Repro: an interrupted preference shift is not completed by the next run.
+ * Regression guard: an interrupted preference shift is completed by the next run.
  *
  * When a new preference B qualifies, the consolidation writes B, then its
- * promotion episode, and only then withdraws the earlier preference A. If the
- * run is interrupted after B but before the withdrawal, the next run sees B
- * already registered (or already present in the graph) and skips it with an
- * early `continue`, so the withdrawal of A is never retried and A and B both
- * stand. Two interruption points are pinned:
+ * promotion episode, and then withdraws the earlier preference A. If a run is
+ * interrupted part-way, the next run finds B already registered (or already
+ * present in the graph); it must still write the missing promotion episode and
+ * withdraw A, and it must write nothing at all when the shift is complete.
+ * Pinned:
  *  - the withdrawal write of A fails (B and its episode are already written);
- *  - the write of B's promotion episode fails (B is already in the graph).
+ *  - the write of B's promotion episode fails (B is already in the graph);
+ *  - a further healthy run after a completed shift writes nothing new.
  *
- * Each test asserts the correct behaviour (after a second, healthy run only B
- * stands) and is marked `it.fails` while the defect is there, so the suite
- * stays green. Real OxigraphAdapter, real KnowledgeEngine, real EpisodicMemory.
- * The store is wrapped in a Proxy that rejects ONE kind of update, matched on
- * the query text, while armed; every other call passes through.
+ * Real OxigraphAdapter, real KnowledgeEngine, real EpisodicMemory. The store is
+ * wrapped in a Proxy that rejects ONE kind of update, matched on the query
+ * text, while armed; every other call passes through.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { rm } from 'node:fs/promises';
@@ -123,13 +122,27 @@ describe('an interrupted preference shift', { timeout: 60_000 }, () => {
     expect(await prefObjects()).toEqual([objB]);
   });
 
-  it.fails('after a failed withdrawal of A, the next run completes the shift', async () => {
+  it('after a failed withdrawal of A, the next run completes the shift', async () => {
     await interruptedThenRecovered(isWithdrawalOfA);
     expect(await prefObjects()).toEqual([objB]);
   });
 
-  it.fails('after a failure between writing B and its promotion episode, the next run completes the shift', async () => {
+  it('after a failure between writing B and its promotion episode, the next run completes the shift', async () => {
     await interruptedThenRecovered((q) => isPromotionEpisodeWrite(q) && q.includes('claim-hash:'));
+    expect(await prefObjects()).toEqual([objB]);
+  });
+
+  it('a further healthy run after a completed shift writes nothing new', async () => {
+    await interruptedThenRecovered(isWithdrawalOfA);
+    expect(await prefObjects()).toEqual([objB]);
+    const size = async () =>
+      Number((await store.query('SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }')).bindings?.[0]?.n?.value);
+    const before = await size();
+    const healthy = new PreferenceConsolidation(store, AGENT, new KnowledgeEngine(store, undefined, GraphRegistry.create([AGENT])));
+    const report = await healthy.run(undefined, at(10));
+    expect(report.promoted).toBe(0);
+    expect(report.superseded).toBe(0);
+    expect(await size()).toBe(before);
     expect(await prefObjects()).toEqual([objB]);
   });
 });
