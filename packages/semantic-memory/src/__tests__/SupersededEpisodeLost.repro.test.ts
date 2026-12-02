@@ -1,19 +1,18 @@
 /**
- * Defect repro: a preference that was withdrawn but whose `consolidation-superseded`
- * episode was never written is never released.
+ * Regression guard: a preference that was withdrawn but whose `consolidation-superseded`
+ * episode was lost is released by a later run.
  *
  * When the consolidation shifts from preference A to preference B, it promotes B,
  * withdraws A (the claim becomes "superseded") and only then appends a
  * `consolidation-superseded` episode. That episode's `superseded-hash:` tag is what
  * releases A's entry in the promotion ledger. If the episode write fails, A is
- * withdrawn but stays in the ledger: the next run finds nothing left to withdraw and
- * writes no episode, and when the user later settles on A again, A counts as
- * "already promoted", is not promoted again, and B is not withdrawn. The graph then
- * keeps B although the newest choices say A, and no later run corrects it.
+ * withdrawn but used to stay in the ledger for good: later runs found nothing left to
+ * withdraw, and when the user settled on A again, A counted as "already promoted" and B
+ * was never withdrawn, so the graph kept B although the newest choices said A.
  *
- * The tests marked `it.fails` pin that defect: they fail today, and the marker is
- * to be flipped when the release is fixed. The control and the user-retraction
- * guard are plain `it` and pass before and after.
+ * Pinned: a later run writes the missing episode and releases A (whether B still
+ * qualifies or the choices have already turned back to A), A is then promoted again
+ * and B withdrawn, and a preference the user retracted by hand is never released.
  *
  * Real OxigraphAdapter, real KnowledgeEngine, real EpisodicMemory. The store is
  * wrapped in a Proxy that rejects ONE kind of update, matched on the query text,
@@ -119,9 +118,10 @@ describe('a withdrawn preference whose superseded episode was lost', { timeout: 
 
   /**
    * A is promoted, B qualifies; the run that shifts to B withdraws A and then fails to
-   * append the superseded episode (when `inject`). A healthy run follows at day 9.
+   * append the superseded episode (when `inject`). A healthy run follows at day 9 unless
+   * `healthyRunAfter` is false.
    */
-  async function shiftWithLostEpisode(inject: boolean): Promise<void> {
+  async function shiftWithLostEpisode(inject: boolean, healthyRunAfter = true): Promise<void> {
     const healthy = healthyJob();
     await shiftTo('/model a', 0);
     expect((await healthy.run(undefined, at(3))).promoted).toBe(1);
@@ -142,17 +142,17 @@ describe('a withdrawn preference whose superseded episode was lost', { timeout: 
       await healthy.run(undefined, at(8));
       expect(await supersededEpisodesFor(hashA)).toBe(1);
     }
-    await healthy.run(undefined, at(9));
+    if (healthyRunAfter) await healthy.run(undefined, at(9));
   }
 
-  it.fails('(a) a further healthy run releases A: its ledger entry goes and exactly one superseded episode exists', async () => {
+  it('(a) a further healthy run releases A: its ledger entry goes and exactly one superseded episode exists', async () => {
     await shiftWithLostEpisode(true);
     const ledger = await new EpisodicMemory(store, AGENT).activePromotedHashes('anna');
     expect(ledger.has(hashA)).toBe(false);
     expect(await supersededEpisodesFor(hashA)).toBe(1);
   });
 
-  it.fails('(b) when the choices turn back to A, A is accepted again and B is withdrawn', async () => {
+  it('(b) when the choices turn back to A, A is accepted again and B is withdrawn', async () => {
     await shiftWithLostEpisode(true);
     await shiftTo('/model a', 10);
     await healthyJob().run(undefined, at(14));
@@ -168,6 +168,23 @@ describe('a withdrawn preference whose superseded episode was lost', { timeout: 
     expect(await prefObjects()).toEqual([objA]);
     expect(await claimStatus(objB)).toEqual(['superseded']);
     expect(await claimStatus(objA)).toContain('accepted');
+  });
+
+  it('(e) the choices turn back to A before any healthy run: A is released, promoted again, B withdrawn', async () => {
+    await shiftWithLostEpisode(true, false);
+    await shiftTo('/model a', 10);
+    const r = await healthyJob().run(undefined, at(14));
+    expect(r.promoted).toBe(1);
+    expect(await prefObjects()).toEqual([objA]);
+    expect(await claimStatus(objB)).toEqual(['superseded']);
+    expect(await claimStatus(objA)).toEqual(['accepted', 'superseded']);
+    // Healthy repeated runs write nothing new.
+    const size = async () =>
+      Number((await store.query('SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }')).bindings?.[0]?.n?.value);
+    const before = await size();
+    const again = await healthyJob().run(undefined, at(15));
+    expect(again.promoted + again.superseded).toBe(0);
+    expect(await size()).toBe(before);
   });
 
   it('(d) a preference the user retracted by hand is neither released nor promoted again', async () => {

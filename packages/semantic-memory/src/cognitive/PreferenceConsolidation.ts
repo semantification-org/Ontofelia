@@ -66,6 +66,11 @@
  * (newest K choices all w, K offers in Q groups) w is promoted again and the
  * value in between is withdrawn in turn. A preference the user retracted by hand
  * leaves no such episode: its hash stays in the ledger and it does not come back.
+ * If that episode was lost (the withdrawal went through, its append failed), the
+ * value's newest promotion claim is "superseded" while the ledger still lists it:
+ * a run then releases it, either as a rival of the value just completed (writing
+ * the missing episode) or, when the user's newest choices qualify it again, by
+ * promoting it anew. A claim the user retracted is not "superseded" and is not released.
  *
  * The fact: subject the user's canonical entity node, predicate `core:preference`
  * (`urn:shared:ontology#preference`), object a plain string that names the chosen
@@ -363,6 +368,11 @@ export class PreferenceConsolidation {
       // therefore still complete the shift (episode if missing, then withdrawal).
       let claimUri: string | undefined;
       let episodeMissing = false;
+      // A value withdrawn by the system whose `consolidation-superseded` episode
+      // was lost is still in the ledger, though its newest claim is superseded.
+      // The user's newest choices now qualify it again: it is promoted as usual,
+      // and the new promotion episode stands over the old one.
+      if (ledger.has(c.hash) && (await this.isWithdrawn(c.hash, userKey, graphKey, subject))) ledger.delete(c.hash);
       if (ledger.has(c.hash)) {
         report.alreadyPromoted++;
       } else {
@@ -424,8 +434,13 @@ export class PreferenceConsolidation {
           claimHashes: rivals.map((r) => r.hash),
           supersedingClaimUri: claimUri,
         });
-        for (const gone of withdrawn) {
-          const old = rivals.find((r) => r.hash === gone.claimHash) as { w: string; hash: string };
+        const released = withdrawn.map((g) => g.claimHash);
+        // A rival already withdrawn whose episode was lost: release it the same way.
+        for (const r of rivals) {
+          if (!released.includes(r.hash) && (await this.isWithdrawn(r.hash, userKey, graphKey, subject))) released.push(r.hash);
+        }
+        for (const hash of released) {
+          const old = rivals.find((r) => r.hash === hash) as { w: string; hash: string };
           await this.episodic.append({
             episodeType: 'consolidation-superseded',
             occurredAt: now,
@@ -445,6 +460,14 @@ export class PreferenceConsolidation {
       }
     }
     return written;
+  }
+
+  /** Whether the claim of the newest promotion of `hash` was withdrawn by the system (never a user retraction). */
+  private async isWithdrawn(hash: string, userKey: string, graphKey: string, subject: string): Promise<boolean> {
+    const claimUri = await this.episodic.latestPromotedClaim(userKey, hash);
+    return claimUri !== undefined && this.engine.isWithdrawnConsolidatedPreferenceClaim({
+      agentId: this.agentId, userKey: graphKey, subjectUri: subject, predicateUri: CORE_PREFERENCE_PREDICATE, claimUri,
+    });
   }
 
   private async writePromotionEpisode(
