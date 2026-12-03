@@ -1,21 +1,20 @@
 /**
- * Repro: a procedural trace that is stored late falls behind the watermark and
- * is never counted.
+ * Regression guard: a procedural trace that is stored after a consolidation run
+ * is still counted, exactly once.
  *
  * Traces carry the tool's start time as `executedAt`, but a cycle stores them
- * only after it has finished. `consolidateIncremental` advances its watermark
- * to the upper edge of the window (the default edge is "now" minus a fixed
- * 2 minute lag) and the next run only reads traces strictly after the
- * watermark. A trace whose tool started before the watermark but which is
- * written after the run (a cycle longer than the lag) is therefore skipped by
- * every later run; no crash or write error is needed.
+ * only after it has finished. An incremental run advances its watermark to the
+ * upper edge of its window (by default "now" minus a fixed 2 minute lag), so a
+ * trace whose tool started before the watermark but which is written after the
+ * run (a cycle longer than the lag) used to be skipped by every later run. Each
+ * trace now carries a "not yet consolidated" marker that the run which counts
+ * it removes, so such a trace is picked up by the next run and never twice.
+ * Traces written before the marker existed are still windowed by time only.
  *
- * The test asserts the correct behaviour (the late trace is counted) and is
- * marked `it.fails` while the defect is there, so the suite stays green. Real
- * OxigraphAdapter and real ProceduralMemory, explicit times, no sleeping.
+ * Real OxigraphAdapter and real ProceduralMemory, explicit times, no sleeping.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
-import { mkdtempSync } from 'fs';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { TriplestoreAdapter } from '@ontofelia/core';
@@ -51,15 +50,35 @@ async function successCount(store: TriplestoreAdapter): Promise<number> {
   return Number(r.bindings![0].succ.value);
 }
 
+async function pendingCount(store: TriplestoreAdapter): Promise<number> {
+  const g = GraphUriResolver.getCogProceduralGraph(AGENT);
+  const r = await store.query(`
+    SELECT ?t WHERE { GRAPH <${g}> { ?t <${COGT}awaitingConsolidation> ?m } }`);
+  return r.bindings?.length ?? 0;
+}
+
+async function stripMarker(store: TriplestoreAdapter, traceUri: string): Promise<void> {
+  const g = GraphUriResolver.getCogProceduralGraph(AGENT);
+  await store.update(`
+    DELETE { GRAPH <${g}> { <${traceUri}> <${COGT}awaitingConsolidation> ?m } }
+    WHERE  { GRAPH <${g}> { <${traceUri}> <${COGT}awaitingConsolidation> ?m } }`);
+}
+
 describe('procedural traces stored after a consolidation run', () => {
   let store: TriplestoreAdapter;
   let pm: ProceduralMemory;
+  let dataDir: string;
+
+  afterEach(() => {
+    rmSync(dataDir, { recursive: true, force: true });
+  });
 
   beforeEach(async () => {
     store = createOxigraphTestAdapter();
+    dataDir = mkdtempSync(join(tmpdir(), 'late-trace-'));
     await store.initialize({
       backend: 'oxigraph', type: 'embedded',
-      dataDir: mkdtempSync(join(tmpdir(), 'late-trace-')), port: 0, endpoint: '',
+      dataDir, port: 0, endpoint: '',
     });
     pm = new ProceduralMemory(store, AGENT, GraphRegistry.create([AGENT]));
     // A run at minute 7 with the default lag leaves the watermark at minute 5.
@@ -76,11 +95,64 @@ describe('procedural traces stored after a consolidation run', () => {
     expect(await successCount(store)).toBe(2);
   });
 
-  it.fails('a trace stored late, with a tool start before the watermark, is counted by the next run', async () => {
+  it('a trace stored late, with a tool start before the watermark, is counted by the next run', async () => {
     // The tool started at minute 3 (before the watermark at minute 5); its cycle
     // ended and stored the trace only after the run above.
     await pm.recordTrace(trace(3));
     await pm.consolidateIncremental({ until: at(20) });
     expect(await successCount(store)).toBe(2);
+  });
+
+  it('a late trace is counted once; further runs over the same data add nothing', async () => {
+    await pm.recordTrace(trace(3));
+    await pm.consolidateIncremental({ until: at(20) });
+    expect(await successCount(store)).toBe(2);
+    await pm.consolidateIncremental({ until: at(20) });
+    await pm.consolidateIncremental({ until: at(30) });
+    expect(await successCount(store)).toBe(2);
+    expect(await pendingCount(store)).toBe(0);
+  });
+
+  it('a marked trace that starts after the window edge waits for a later run', async () => {
+    await pm.recordTrace(trace(25));
+    await pm.consolidateIncremental({ until: at(20) });
+    expect(await successCount(store)).toBe(1);
+    await pm.consolidateIncremental({ until: at(30) });
+    expect(await successCount(store)).toBe(2);
+  });
+
+  it('upgrade: traces consolidated before markers existed are not counted again', async () => {
+    // A trace written by the earlier code carries no marker; the first run counts it by time.
+    const legacy = await pm.recordTrace(trace(6));
+    await stripMarker(store, legacy);
+    await pm.consolidateIncremental({ until: at(20) });
+    expect(await successCount(store)).toBe(2);
+    // Later runs must not count it again, and a new marked
+    // trace is counted once.
+    await pm.recordTrace(trace(22));
+    await pm.consolidateIncremental({ until: at(30) });
+    await pm.consolidateIncremental({ until: at(40) });
+    expect(await successCount(store)).toBe(3);
+  });
+
+  it('upgrade: an unmarked trace behind the watermark stays uncounted (time window only)', async () => {
+    const legacy = await pm.recordTrace(trace(3));
+    await stripMarker(store, legacy);
+    await pm.consolidateIncremental({ until: at(20) });
+    expect(await successCount(store)).toBe(1);
+  });
+
+  it('retention removes old traces together with their marker and keeps recent ones', async () => {
+    const DAY = 86_400_000;
+    await pm.recordTrace(trace(4)); // old, still marked (never consolidated)
+    await pm.recordTrace({ ...trace(0), executedAt: new Date(T0 + 39 * DAY) }); // recent, marked
+    expect(await pendingCount(store)).toBe(2);
+    // Cutoff is 10 days after T0: the setup trace (counted, marker cleared) and
+    // the marked old trace go; the recent one stays with its marker.
+    const report = await pm.purgeOldTraces(new Date(T0 + 40 * DAY), 30);
+    expect(report.tracesDropped).toBe(2);
+    expect(await pendingCount(store)).toBe(1);
+    // The aggregate is untouched by retention.
+    expect(await successCount(store)).toBe(1);
   });
 });
