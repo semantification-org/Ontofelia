@@ -133,7 +133,9 @@ export async function importVault(engine: KnowledgeEngine, opts: VaultImportOpti
     const sourceUri = vaultPrefix + c.rel.split('/').map(encodeURIComponent).join('/');
     const refuse = (reason: string): void => { rep.status = 'refused'; rep.reason = reason; };
 
-    if (await engine.hasEvidence(opts.agentId, sourceUri, contentHash)) {
+    // Unchanged only if the last COMPLETED import had this hash; evidence alone
+    // may stem from a partial import or from an older content version.
+    if (await engine.importCompletedHash(opts.agentId, sourceUri) === contentHash) {
       rep.status = 'unchanged';
       continue;
     }
@@ -182,6 +184,8 @@ export async function importVault(engine: KnowledgeEngine, opts: VaultImportOpti
     const sources = await engine.claimSourceUris(
       opts.agentId, [...new Set(previews.flatMap(p => p.wouldSupersede))],
     );
+    // A started import is not a completed one: drop the old record before the first write.
+    if (opts.apply) await engine.recordImportCompleted(opts.agentId, sourceUri);
     for (const p of previews) {
       const entry = { predicate: p.fact.predicate, object: p.fact.object };
       if (p.duplicate) { rep.facts.push({ ...entry, outcome: 'duplicate' }); continue; }
@@ -195,6 +199,11 @@ export async function importVault(engine: KnowledgeEngine, opts: VaultImportOpti
       rep.facts.push({ ...entry, outcome: 'stored' });
     }
     rep.status = opts.apply ? 'imported' : 'would-import';
+    // Every fact is stored (or already there): remember the completed import.
+    // A blocked fact may be allowed later, so such a note is not recorded.
+    if (opts.apply && !rep.facts.some(f => f.outcome === 'blocked-supersede')) {
+      await engine.recordImportCompleted(opts.agentId, sourceUri, contentHash);
+    }
   }
 
   const totals: Record<string, number> = {};

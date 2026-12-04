@@ -1991,6 +1991,41 @@ export class KnowledgeEngine {
   }
 
   /**
+   * The content hash of the last COMPLETED import of a source (every fact of it
+   * stored), or undefined when none is recorded. Unlike `hasEvidence`, a
+   * partially imported source never answers here.
+   */
+  async importCompletedHash(agentId: string, sourceUri: string): Promise<string | undefined> {
+    assertValidEvidenceSourceUri(sourceUri);
+    const evidenceGraph = this.assertGraph(GraphUriResolver.getEvidenceGraph(agentId));
+    const res = await this.triplestore.query(`
+      SELECT ?h WHERE { GRAPH ${sparqlIri(evidenceGraph)} {
+        ${sparqlIri(sourceUri)} <urn:shared:ontology#importCompletedHash> ?h .
+      } }
+    `);
+    return res.bindings?.[0]?.['h']?.value;
+  }
+
+  /**
+   * Records that the import of a source completed with this hash; replaces any
+   * earlier value. Without a hash the record is only removed (an import starts).
+   */
+  async recordImportCompleted(agentId: string, sourceUri: string, contentHash?: string): Promise<void> {
+    assertValidEvidenceSourceUri(sourceUri);
+    if (contentHash !== undefined && !/^sha256:[0-9a-f]{64}$/.test(contentHash)) {
+      throw new Error('Invalid contentHash: expected sha256:<64 hex>');
+    }
+    const g = sparqlIri(this.assertGraph(GraphUriResolver.getEvidenceGraph(agentId)));
+    const s = sparqlIri(sourceUri);
+    const p = '<urn:shared:ontology#importCompletedHash>';
+    await this.triplestore.update(`
+      DELETE { GRAPH ${g} { ${s} ${p} ?old } }
+      ${contentHash === undefined ? '' : `INSERT { GRAPH ${g} { ${s} ${p} ${sparqlStringLiteral(contentHash)} } }`}
+      WHERE { OPTIONAL { GRAPH ${g} { ${s} ${p} ?old } } }
+    `);
+  }
+
+  /**
    * Read-only SELECT for the Vault-LD export. The caller names every graph by
    * explicit IRI; a query that reads a variable graph (`GRAPH ?g`), federates
    * (`SERVICE`), imports a dataset (`FROM`) or is not a SELECT is refused.

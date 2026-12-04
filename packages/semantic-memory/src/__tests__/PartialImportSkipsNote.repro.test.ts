@@ -1,23 +1,22 @@
 /**
- * Repro: a partially imported note is later reported `unchanged` and skipped.
+ * Regression guard: a note is `unchanged` only if its last COMPLETED import had
+ * the same content hash.
  *
- * `importVault` decides to skip a note with `engine.hasEvidence(agent,
- * sourceUri, contentHash)`: ONE evidence record with the note's source URI and
- * file hash is enough. The facts of a note are stored one by one, so:
- *  - if storing the second fact fails, the first fact already left an evidence
- *    record behind; re-importing the unchanged file then reports `unchanged`
- *    and the second fact never arrives;
- *  - if a file goes 4 -> 5 -> 4 on a functional property, the third import finds
- *    the evidence of the first one (same URI, same hash), reports `unchanged`,
- *    and the stored value stays 5 although the file says 4.
- *
- * The tests assert the CORRECT behaviour and are marked `it.fails` while the
- * defect is there. The two controls (plain `it`) show the harness is sound.
+ * Facts of a note are stored one by one, so a single evidence record with the
+ * note's source URI and hash does not prove that the import finished. Guarded
+ * cases:
+ *  - a failure while storing the second fact leaves the first fact behind; the
+ *    next import of the unchanged file must store the missing fact;
+ *  - a file that goes 4 -> 5 -> 4 on a functional property must end with 4;
+ *  - an old-style store (evidence but no completion record) is re-imported once
+ *    without duplicating anything, then reported `unchanged`;
+ *  - a dry run after a partial import reports `would-import` and writes nothing,
+ *    and an unchanged re-import writes nothing.
  * Real OxigraphAdapter and real KnowledgeEngine; only the engine's `storeFact`
  * is wrapped in a Proxy that rejects ONE call (the one for the second fact).
  */
-import { describe, it, expect, beforeEach } from 'vitest';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'fs';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { createOxigraphTestAdapter, type OxigraphTestAdapter } from './helpers/oxigraphTestAdapter.js';
@@ -31,6 +30,7 @@ const NOTE = 'Things/Widget.md';
 let store: OxigraphTestAdapter;
 let engine: KnowledgeEngine;
 let root: string;
+let dataDir: string;
 
 const writeNote = (frontmatter: string): void => {
   writeFileSync(join(root, NOTE), `---\n${frontmatter}\n---\n# Widget\n`);
@@ -67,15 +67,28 @@ function failingOnce(real: KnowledgeEngine, predicate: string): KnowledgeEngine 
 }
 
 beforeEach(async () => {
+  dataDir = mkdtempSync(join(tmpdir(), 'pimp-'));
   store = createOxigraphTestAdapter();
   await store.initialize({ backend: 'oxigraph', type: 'embedded',
-    dataDir: mkdtempSync(join(tmpdir(), 'pimp-')), port: 0, endpoint: '' } as never);
+    dataDir, port: 0, endpoint: '' } as never);
   engine = new KnowledgeEngine(store as never);
   await store.update(`INSERT DATA { GRAPH <urn:shared:ontology> {
     <urn:ontofelia:core#weightGrams> a <${OWL}DatatypeProperty>, <${OWL}FunctionalProperty> . } }`);
   root = mkdtempSync(join(tmpdir(), 'pimp-vault-'));
   mkdirSync(join(root, 'Things'));
 });
+
+afterEach(() => {
+  rmSync(dataDir, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** Number of triples in the whole store, the import-completion records excluded. */
+async function tripleCount(): Promise<number> {
+  const r = await store.query(`SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o
+    FILTER(!CONTAINS(STR(?p), "importCompletedHash")) } }`);
+  return Number(r.bindings?.[0]?.n.value);
+}
 
 describe('re-import after a partial import', () => {
   it('control: a clean first import, then a re-import, is unchanged and holds both facts', async () => {
@@ -86,7 +99,7 @@ describe('re-import after a partial import', () => {
     expect(await objectsOf('shapeName')).toEqual(['round']);
   });
 
-  it.fails('stores the missing second fact when the unchanged file is imported again', async () => {
+  it('stores the missing second fact when the unchanged file is imported again', async () => {
     writeNote('type: "[[Gadget]]"\nlabel: Widget\ncolorName: red\nshapeName: round');
     await expect(run(failingOnce(engine, 'shapeName'))).rejects.toThrow('simulated store failure');
     // Not vacuous: the first fact made it, the second did not.
@@ -98,7 +111,7 @@ describe('re-import after a partial import', () => {
     expect(await objectsOf('shapeName')).toEqual(['round']);
   });
 
-  it.fails('leaves the last file value after the sequence 4 -> 5 -> 4 on a functional property', async () => {
+  it('leaves the last file value after the sequence 4 -> 5 -> 4 on a functional property', async () => {
     writeNote('type: "[[Gadget]]"\nlabel: Widget\nweightGrams: 4');
     expect(statusOf(await run(engine))).toBe('imported');
     writeNote('type: "[[Gadget]]"\nlabel: Widget\nweightGrams: 5');
@@ -109,5 +122,44 @@ describe('re-import after a partial import', () => {
     const last = await run(engine);
     expect(statusOf(last)).not.toBe('unchanged');
     expect(await objectsOf('weightGrams')).toEqual(['4']);
+  });
+
+  const TWO_FACTS = 'type: "[[Gadget]]"\nlabel: Widget\ncolorName: red\nshapeName: round';
+
+  it('re-imports once an old-style store without completion record, without duplicates, then reports unchanged', async () => {
+    writeNote(TWO_FACTS);
+    expect(statusOf(await run(engine))).toBe('imported');
+    await store.update(`DELETE WHERE { GRAPH ?g { ?s <urn:shared:ontology#importCompletedHash> ?o } }`);
+    const before = await tripleCount();
+
+    expect(statusOf(await run(engine))).toBe('imported');
+    expect(await tripleCount()).toBe(before);
+    expect(await objectsOf('colorName')).toEqual(['red']);
+    expect(await objectsOf('shapeName')).toEqual(['round']);
+    expect(statusOf(await run(engine))).toBe('unchanged');
+    expect(await tripleCount()).toBe(before);
+  });
+
+  it('a dry run after a partial import reports would-import and writes nothing', async () => {
+    writeNote(TWO_FACTS);
+    await expect(run(failingOnce(engine, 'shapeName'))).rejects.toThrow('simulated store failure');
+    const before = await store.query('SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }');
+
+    const dry = await importVault(engine, { root, vaultName: 'demo', agentId: AGENT, apply: false });
+    expect(statusOf(dry)).toBe('would-import');
+    const after = await store.query('SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }');
+    expect(after.bindings?.[0].n.value).toBe(before.bindings?.[0].n.value);
+    expect(await objectsOf('shapeName')).toEqual([]);
+  });
+
+  it('a completed import followed by an unchanged re-import writes nothing', async () => {
+    writeNote(TWO_FACTS);
+    expect(statusOf(await run(engine))).toBe('imported');
+    const before = await store.query('SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }');
+    expect(statusOf(await run(engine))).toBe('unchanged');
+    const dry = await importVault(engine, { root, vaultName: 'demo', agentId: AGENT, apply: false });
+    expect(statusOf(dry)).toBe('unchanged');
+    const after = await store.query('SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }');
+    expect(after.bindings?.[0].n.value).toBe(before.bindings?.[0].n.value);
   });
 });
