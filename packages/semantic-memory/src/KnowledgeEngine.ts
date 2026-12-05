@@ -437,7 +437,7 @@ export class KnowledgeEngine {
    * That spawned ad-hoc predicates disconnected from the TBox and was the
    * main reason the reasoner had almost nothing to do.
    */
-  private toPropertyUri(name: string): string {
+  toPropertyUri(name: string): string {
     if (name.startsWith('urn:') || name.startsWith('http://') || name.startsWith('https://')) {
       assertSafeUri(name);
       return name;
