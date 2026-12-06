@@ -163,9 +163,12 @@ describe('MemoryRetractTool — graph whitelist + hard delete', () => {
 });
 
 describe('MemoryRetractTool description', () => {
-  it('states it is not for corrections or updates', () => {
+  it('scopes the correction rule to single-valued properties and requires object for multi-valued ones', () => {
     const tool = new MemoryRetractTool({} as unknown as TriplestoreAdapter);
-    expect(tool.description).toMatch(/not use for corrections/i);
-    expect(tool.description).toMatch(/explicitly asks to forget or delete/i);
+    expect(tool.description).not.toMatch(/Do not use for corrections/);
+    expect(tool.description).toMatch(/forget or delete/i);
+    expect(tool.description).toMatch(/multi-valued property/);
+    expect(tool.description).toMatch(/`object` must be given/);
+    expect(tool.description).toMatch(/Do not use it for a single-valued \(functional\) property/);
   });
 });
