@@ -365,7 +365,8 @@ owner-only `/cog consolidate-episodes` run it. It deviates from the sketch in
   evidence) in the user graph of that user (`urn:<agent>:user:<sender id>`), then rebuilds the
   inferred graph. Other users' graphs are never touched. The
   `consolidation-promoted` episode stays, so the ledger still blocks a
-  re-promotion.
+  re-promotion. If the lookup for that copy fails, the base delete still runs and
+  the result says the copy could not be checked; retracting again retries it.
 
 ### 6.5 As built: pattern 3 (user preference)
 
