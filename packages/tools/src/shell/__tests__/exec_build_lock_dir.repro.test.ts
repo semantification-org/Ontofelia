@@ -1,21 +1,15 @@
 /**
- * Repro: the build lock key ignores the directory a build really targets.
+ * Regression guard: the build lock covers the directory a build really targets.
  *
- * `ExecTool` recognises `pnpm --dir <repo> install` and `cd <repo> && pnpm
- * install` as builds, but the lock key is derived from the INITIAL `cwd` only.
- * So `pnpm --dir <repo> install` started in the parent directory and `pnpm
- * install` started with `cwd = <repo>` get two different keys and run at the
- * same time on the same repo, although two calls with the same `cwd` are
- * refused.
+ * A build-like command locks the root of its run cwd plus every directory named
+ * by `cd <dir>` or by `--dir`/`-C`/`--prefix`, so `pnpm --dir <repo> install`
+ * from a parent directory and `pnpm install` inside the repo are never run at
+ * the same time, while builds in unrelated repos stay independent.
  *
  * Only the process runner is replaced (a sandbox stub whose first `exec`
  * stays pending until the test resolves it); no install is ever started.
  * The later calls' `exec` resolves at once, so a call that is NOT refused
  * simply succeeds and the test needs no timing.
- *
- * The two tests for the real target directory assert the CORRECT behaviour
- * (the second call is refused) and are marked `it.fails` while the defect is
- * there. The control (plain `it`) uses identical `cwd` and shows the refusal.
  */
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import * as fs from 'fs';
@@ -81,7 +75,7 @@ describe('ExecTool build lock and the real target directory', () => {
     expect(refused(second)).toBe(true);
   });
 
-  it.fails('refuses `pnpm install` in the repo while `pnpm --dir <repo> install` runs from the parent', async () => {
+  it('refuses `pnpm install` in the repo while `pnpm --dir <repo> install` runs from the parent', async () => {
     expect(ExecTool.isBuildLike(`pnpm --dir ${repo} install`)).toBe(true); // the classifier knows it is a build
     const second = await overlap(
       { command: `pnpm --dir ${repo} install`, cwd: parent },
@@ -90,12 +84,56 @@ describe('ExecTool build lock and the real target directory', () => {
     expect(refused(second)).toBe(true);
   });
 
-  it.fails('refuses `pnpm install` in the repo while `cd <repo> && pnpm install` runs from the parent', async () => {
+  it('refuses `pnpm install` in the repo while `cd <repo> && pnpm install` runs from the parent', async () => {
     expect(ExecTool.isBuildLike(`cd ${repo} && pnpm install`)).toBe(true);
     const second = await overlap(
       { command: `cd ${repo} && pnpm install`, cwd: parent },
       { command: 'pnpm install', cwd: repo },
     );
     expect(refused(second)).toBe(true);
+  });
+
+  it('refuses `pnpm --dir=<repo> install` and `npm --prefix <repo> install` from the parent while a build runs in the repo', async () => {
+    for (const command of [`pnpm --dir=${repo} install`, `npm --prefix ${repo} install`, `npm --prefix=${repo} install`, `pnpm -C ${repo} install`]) {
+      const second = await overlap(
+        { command: 'pnpm install', cwd: repo },
+        { command, cwd: parent },
+      );
+      expect(refused(second), command).toBe(true);
+    }
+  });
+
+  it('follows chained `cd` segments relative to the cwd in effect', async () => {
+    const second = await overlap(
+      { command: 'pnpm install', cwd: repo },
+      { command: 'cd repo && pnpm install', cwd: parent },
+    );
+    expect(refused(second)).toBe(true);
+  });
+
+  it('does not refuse builds in two different repos', async () => {
+    const other = path.join(parent, 'other');
+    fs.mkdirSync(path.join(other, '.git'), { recursive: true });
+    const second = await overlap(
+      { command: 'pnpm install', cwd: repo },
+      { command: `pnpm --dir ${other} install`, cwd: parent },
+    );
+    expect(refused(second)).toBe(false);
+    expect(second.success).toBe(true);
+  });
+
+  it('leaks no key after a refused call or after a finished call', async () => {
+    const refusedSecond = await overlap(
+      { command: 'pnpm install', cwd: repo },
+      { command: `pnpm --dir ${repo} install`, cwd: parent },
+    );
+    expect(refused(refusedSecond)).toBe(true);
+    const done = { exitCode: 0, stdout: '', stderr: '', timedOut: false, durationMs: 1 };
+    const sandbox = { getOrCreate: vi.fn().mockResolvedValue('sb'), exec: vi.fn().mockResolvedValue(done) } as unknown as ConstructorParameters<typeof ExecTool>[0];
+    const tool = new ExecTool(sandbox);
+    const afterRefused = await tool.execute({ command: 'pnpm install', cwd: repo }, ctxFor(repo));
+    expect(refused(afterRefused)).toBe(false);
+    const afterFinished = await tool.execute({ command: `pnpm --dir ${repo} install`, cwd: parent }, ctxFor(parent));
+    expect(refused(afterFinished)).toBe(false);
   });
 });
