@@ -7,8 +7,10 @@ name: Reasoner Native Build
 # is the trustworthy, reproducible replacement:
 #   • on push / PR it proves the addon compiles on Linux and Windows and
 #     uploads each binary as a downloadable workflow artifact;
-#   • on a version tag (v*) it attaches the binaries to the GitHub Release so
-#     consumers who cannot build locally can grab a verifiable prebuilt.
+#   • on a version tag (v*) a single release job checks the tag against the
+#     package version, renders the notes from CHANGELOG.md and attaches the
+#     binaries to the GitHub Release, so consumers who cannot build locally can
+#     grab a verifiable prebuilt.
 
 on:
   push:
@@ -68,9 +70,45 @@ jobs:
           path: packages/reasoner/reasoner.${{ matrix.triple }}.node
           if-no-files-found: error
 
-      # Attach the freshly built binaries to the GitHub Release on tagged builds.
-      - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/v')
+  # One job publishes the release, after every platform build succeeded. Doing
+  # this per matrix entry would have two jobs creating the same release
+  # concurrently, with empty notes.
+  release:
+    name: publish release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+
+      # A tag that disagrees with the shipped version would produce a release
+      # whose binaries and notes belong to another version. Fail instead.
+      - name: Check that the tag matches the shipped version
+        run: |
+          tag_version="${GITHUB_REF#refs/tags/v}"
+          pkg_version="$(node -p "require('./apps/cli/package.json').version")"
+          if [ "$tag_version" != "$pkg_version" ]; then
+            echo "Tag v$tag_version does not match apps/cli/package.json version $pkg_version" >&2
+            exit 1
+          fi
+
+      - name: Render release notes from CHANGELOG.md
+        run: node scripts/extract-changelog.mjs "${GITHUB_REF_NAME#v}" > release-notes.md
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: reasoner-*
+          path: dist-artifacts
+          merge-multiple: true
+
+      - name: Create the GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: packages/reasoner/reasoner.${{ matrix.triple }}.node
+          body_path: release-notes.md
+          files: dist-artifacts/reasoner.*.node

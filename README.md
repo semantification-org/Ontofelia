@@ -20,7 +20,7 @@ An open-source, self-hosted agent gateway that gives your AI a persistent identi
 
 ---
 
-> ## ⚠️ v0.0.1 — early research preview
+> ## ⚠️ v0.1.0 — early research preview
 >
 > Ontofelia is an **active research project** in **neuro-symbolic AI**: it studies whether coupling an
 > LLM with an OWL reasoner and a *governed* RDF knowledge graph yields a more reliable agent than an
@@ -88,6 +88,8 @@ scored H0–H6 with McNemar/Wilcoxon significance (Holm-corrected). Pilot run `p
 | **Contradiction flagging (H3)** | **0.93** | 0.20 | **decisive win, every model** (p<0.001) |
 | Auditable provenance (H4) | 0.89 | 0.64 | win (pooled, p=0.014) |
 | Constraint/consistency (H5) | 1.00 | 0.89 | modest |
+
+**How the pilot fed the memory.** In this pilot, Ontofelia (condition A) received each scenario's facts in pre-parsed form and stored them through the real persistence path (`storeFact`); the RAG baseline received the raw turn text. The LLM parser that turns conversation into facts was therefore not in the measured path. The numbers above measure the governed memory given correct extraction, not Ontofelia end to end in conversation. An end-to-end measurement with the parser in the loop has not been run yet.
 
 The two effects that held on **every model tested** were **forgetting (H6)** and **contradiction
 detection (H3)**. This *supports the hypothesis against a RAG baseline* — it is **not** evidence
@@ -370,6 +372,7 @@ ontofelia/
 | [API Reference](docs/api.md) | HTTP and WebSocket API documentation |
 | [CLI Reference](docs/cli.md) | All CLI commands |
 | [Deployment](docs/deployment.md) | Production deployment guide |
+| [Releasing](docs/releasing.md) | How a release is cut: version, changelog, tag, CI |
 | [Interface Contracts](docs/interfaces.md) | TypeScript interfaces for all adapter boundaries |
 | [Cognitive Architecture](docs/cognitive-architecture/README.md) | The cognitive layer: specification, flags, default-on rollout, rollback, migration |
 | [Initiative Architecture](docs/initiative-architecture.md) | Governed autonomy: goal wakes, mandates, guards, owner notification |
