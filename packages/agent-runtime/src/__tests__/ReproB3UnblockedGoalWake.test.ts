@@ -94,6 +94,8 @@ describe('wake job of a goal that was blocked and is active again', () => {
     store = await makeStore();
     registry = GraphRegistry.create([AGENT]);
     const cfg = new CognitiveConfig(store, AGENT);
+    // Initiative runs only with the cognitive layer on (the cycle switch gates every wake).
+    await cfg.setCycleManagerEnabled(true);
     await cfg.setInitiativeEnabled(true);
     gs = new GoalStack(store, registry, AGENT, SCOPE);
     scheduler = new FakeScheduler();
