@@ -150,6 +150,43 @@ export class ExecTool implements ToolDefinition {
     }
   }
 
+  /**
+   * Directories a build-like command targets: the run cwd, every `cd <dir>`
+   * segment and the `--dir`/`-C`/`--prefix` option of pnpm, npm and yarn, each
+   * resolved against the cwd in effect at that point (so `cd a && cd b` works).
+   * Plain whitespace split with one level of matching quotes stripped; this is
+   * not a shell parser. `~`, `$VAR`, command substitution and subshells are
+   * left unresolved and yield no directory. Over-collecting only over-locks.
+   */
+  static buildTargetDirs(command: string, runCwd: string): string[] {
+    const dirs = [path.resolve(runCwd)];
+    let cwd = dirs[0];
+    const unquote = (t: string): string => t.replace(/^(["'])(.*)\1$/, '$2');
+    const usable = (d: string): boolean => d !== '' && !/^~|[$`(]/.test(d);
+    const add = (d: string): string | null => {
+      if (!usable(d)) return null;
+      const abs = path.resolve(cwd, d);
+      dirs.push(abs);
+      return abs;
+    };
+    for (const seg of command.split(/&&|\|\||[;|\n]/)) {
+      const tokens = seg.trim().split(/\s+/).filter(Boolean).map(unquote);
+      while (tokens.length > 0 && /^\w+=/.test(tokens[0])) tokens.shift();
+      if (tokens[0] === 'cd' && tokens.length > 1) {
+        const next = add(tokens[1]);
+        if (next !== null) cwd = next;
+      } else if (tokens[0] === 'pnpm' || tokens[0] === 'npm' || tokens[0] === 'yarn') {
+        for (let i = 1; i < tokens.length; i++) {
+          const t = tokens[i];
+          if ((t === '--dir' || t === '-C' || t === '--prefix') && i + 1 < tokens.length) add(tokens[++i]);
+          else if (t.startsWith('--dir=')) add(unquote(t.slice(6)));
+          else if (t.startsWith('--prefix=')) add(unquote(t.slice(9)));
+        }
+      }
+    }
+    return dirs;
+  }
+
   inputSchema = {
     type: 'object',
     properties: {
@@ -190,12 +227,13 @@ export class ExecTool implements ToolDefinition {
 
     // Same cwd the command will run in (see the sandbox.exec call below).
     const runCwd = data.cwd || context.workspacePath || process.cwd();
-    let lockKey: string | null = null;
+    let lockKeys: string[] = [];
     if (ExecTool.isBuildLike(data.command ?? '')) {
-      const key = ExecTool.buildLockKey(runCwd);
-      if (ExecTool.activeBuilds.has(key)) {
+      const keys = [...new Set(ExecTool.buildTargetDirs(data.command ?? '', runCwd).map((d) => ExecTool.buildLockKey(d)))];
+      const held = keys.find((k) => ExecTool.activeBuilds.has(k));
+      if (held !== undefined) {
         const message =
-          `A build or install is already running in ${key}; ` +
+          `A build or install is already running in ${held}; ` +
           'wait for it to finish instead of starting another.';
         return {
           success: false,
@@ -211,15 +249,15 @@ export class ExecTool implements ToolDefinition {
           },
         };
       }
-      // Check and acquire without an await in between, so it is atomic.
-      ExecTool.activeBuilds.add(key);
-      lockKey = key;
+      // Check all keys, then add them, without an await in between, so it is atomic.
+      for (const k of keys) ExecTool.activeBuilds.add(k);
+      lockKeys = keys;
     }
 
     try {
       return await this.runCommand(data, input, context, runCwd);
     } finally {
-      if (lockKey !== null) ExecTool.activeBuilds.delete(lockKey);
+      for (const k of lockKeys) ExecTool.activeBuilds.delete(k);
     }
   }
 
