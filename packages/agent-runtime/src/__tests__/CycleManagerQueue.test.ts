@@ -146,7 +146,13 @@ describe('CycleManager persistence queue', () => {
     const eps = await raw.query(
       `SELECT ?p ?prev WHERE { GRAPH <urn:ontofelia:cog:episodic> { ?e <${COGT}payload> ?p . OPTIONAL { ?e <${COGT}precededBy> ?prev } } }`,
     );
-    expect((eps.bindings ?? []).length).toBeGreaterThanOrEqual(2);
+    const rows = (eps.bindings ?? []).filter((b) => b.p.value === 'one' || b.p.value === 'two');
+    expect(rows.map((b) => b.p.value).sort()).toEqual(['one', 'two']);
+    const one = (eps.bindings ?? []).find((b) => b.p.value === 'one')!;
+    const two = (eps.bindings ?? []).find((b) => b.p.value === 'two')!;
+    expect(one.prev).toBeUndefined();
+    expect(two.prev).toBeDefined();
+    expect((eps.bindings ?? []).filter((b) => !b.prev)).toHaveLength(1);
   });
 
   it('routes a persist error to onError, keeps the reply, and keeps the queue going', async () => {
