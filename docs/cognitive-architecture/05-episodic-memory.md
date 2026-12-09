@@ -456,7 +456,9 @@ Episodic memory grows unboundedly without retention. Tiered scheme:
 
 The retention job is policy-driven (uses `core:retentionPolicy` from
 `urn:shared:meta`). Privacy-classed episodes (`core:privacyClass "secret"`)
-go cold after 7 days regardless.
+go cold after 7 days regardless. The consolidation ledger episodes
+(`consolidation-promoted`, `consolidation-superseded`) are exempt from every tier,
+because promotions and withdrawals are read from them.
 
 ### 7.1 Per-user scope
 
