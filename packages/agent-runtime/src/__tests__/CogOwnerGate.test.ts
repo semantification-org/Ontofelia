@@ -76,6 +76,8 @@ describe('/cog owner gate', () => {
       ke, undefined,
     );
     cc = new CognitiveConfig(store, AGENT);
+    // The layer is on: its jobs and the initiative dispatcher do nothing with the cycle off.
+    await cc.setCycleManagerEnabled(true);
   });
 
   afterEach(async () => {

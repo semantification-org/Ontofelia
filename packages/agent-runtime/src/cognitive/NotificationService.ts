@@ -53,6 +53,7 @@ export type NotifyReason =
   | 'quiet-hours'
   | 'no-target'
   | 'send-failed'
+  | 'layer-off'
   | 'error';
 
 export interface NotifyInput {
@@ -111,6 +112,8 @@ export interface NotificationServiceOptions {
    * undefined when no target can be found → no-target suppression.
    */
   resolveTarget: () => string | undefined | Promise<string | undefined>;
+  /** Whether the cognitive layer is on; with it off nothing is sent or recorded. Absent: always on. */
+  layerOn?: () => Promise<boolean>;
   clock?: Clock;
 }
 
@@ -129,6 +132,7 @@ export class NotificationService implements NotificationSink {
   private readonly channelRef: NotificationServiceOptions['channel'];
   private readonly resolveTarget: NotificationServiceOptions['resolveTarget'];
   private readonly clock: Clock;
+  private readonly layerOn?: () => Promise<boolean>;
   private readonly logger = createLogger('notify');
   /**
    * Per-service serialization chain (design M3), mirroring InitiativeService's
@@ -148,6 +152,7 @@ export class NotificationService implements NotificationSink {
     this.policy = opts.policy;
     this.channelRef = opts.channel;
     this.resolveTarget = opts.resolveTarget;
+    this.layerOn = opts.layerOn;
     this.clock = opts.clock ?? (() => new Date());
   }
 
@@ -186,6 +191,7 @@ export class NotificationService implements NotificationSink {
    * {@link notify} on the sink path.
    */
   async deliver(n: NotifyInput): Promise<NotifyResult> {
+    if (this.layerOn && !(await this.layerOn().catch(() => false))) return { sent: false, reason: 'layer-off' };
     return this.runExclusive(() => this.deliverLocked(n));
   }
 

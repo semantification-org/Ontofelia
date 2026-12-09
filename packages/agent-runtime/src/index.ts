@@ -96,6 +96,10 @@ export interface FallbackRecord {
   at: string;
 }
 
+/** What a goal tool or a `/cog` job command answers while `/cog cycle off` switches the layer off. */
+const CYCLE_OFF_WRITE_REFUSAL =
+  'The cognitive cycle is off (flagCycleManager). Nothing was written. Enable with /cog cycle on.';
+
 export interface AgentResponse {
   text: string;
   sessionId: string;
@@ -411,6 +415,17 @@ export class AgentRuntime {
   }
 
   /**
+   * Whether the cognitive layer is switched on: `cog.flagCycleManager`, read on
+   * every call. It is the switch for the whole layer (`/cog cycle off`): with it
+   * off nothing of the layer writes. Only the setup graph (the flags and the
+   * `/cog` setup commands) stays writable. A flag that cannot be read counts as off.
+   */
+  async isLayerOn(): Promise<boolean> {
+    if (!this.cognitiveConfig) return false;
+    return (await this.cognitiveConfig.isCycleManagerEnabled().catch(() => false)) === true;
+  }
+
+  /**
    * (Re)derive the self-model from the tool registry, tool policy, guardian
    * policy and behavior directives, when `cog.flagSelfModelQuery` is on.
    * Idempotent. Returns the report, or undefined when nothing was done (flag
@@ -418,6 +433,7 @@ export class AgentRuntime {
    */
   async seedDerivedSelfModelIfEnabled(): Promise<{ capabilities: number; constraints: number } | undefined> {
     if (!this.knowledgeEngine || !this.cognitiveConfig) return undefined;
+    if (!(await this.isLayerOn())) return undefined;
     if (!(await this.cognitiveConfig.isSelfModelQueryEnabled())) return undefined;
     // The fingerprint is taken before the write, so a tool registered while the
     // derivation runs is seen as new at the next turn.
@@ -1402,6 +1418,10 @@ Users can use these commands:
       // triggering goal drives the cycle; the implicit RESPOND_TO_USER goal is
       // skipped. Conversational behavior is untouched (new chatType only).
       if (envelope.chatType === 'initiative' && this.cognitiveConfig && this.cycleManager) {
+        // Cycle off: no cycle, no model call, no tool run, no write.
+        if (!(await this.isLayerOn())) {
+          return { text: '', sessionId: envelope.routingHints?.sessionId ?? '' };
+        }
         const proceduralEnabled = await this.cognitiveConfig.isProceduralMemoryEnabled();
         const metacognitionEnabled = await this.cognitiveConfig.isMetacognitionEnabled();
         const selfModelEnabled = await this.cognitiveConfig.isSelfModelQueryEnabled();
@@ -1484,6 +1504,7 @@ Users can use these commands:
       sequenceSkillsReinforced: 0,
     };
     if (!this.knowledgeEngine || !this.cognitiveConfig) return empty;
+    if (!(await this.isLayerOn())) return empty;
     if (!(await this.cognitiveConfig.isProceduralMemoryEnabled())) return empty;
     // One consolidation at a time: the cron job, the trace-count trigger and a
     // manual command may overlap, and two runs reading the same watermark would
@@ -1519,6 +1540,7 @@ Users can use these commands:
    */
   async runEpisodicConsolidation(now: Date = new Date()): Promise<{ enabled: boolean; report?: EpisodicConsolidationReport }> {
     if (!this.knowledgeEngine || !this.cognitiveConfig) return { enabled: false };
+    if (!(await this.isLayerOn())) return { enabled: false };
     if (!(await this.cognitiveConfig.isFlagEnabledByName('flagEpisodicConsolidation'))) return { enabled: false };
     if (this.episodicConsolidationInFlight) return { enabled: true, report: await this.episodicConsolidationInFlight };
     const run = (async () => {
@@ -1553,6 +1575,7 @@ Users can use these commands:
    */
   async runPreferenceConsolidation(now: Date = new Date()): Promise<{ enabled: boolean; report?: PreferenceConsolidationReport }> {
     if (!this.knowledgeEngine || !this.cognitiveConfig) return { enabled: false };
+    if (!(await this.isLayerOn())) return { enabled: false };
     if (!(await this.cognitiveConfig.isFlagEnabledByName('flagPreferenceConsolidation'))) return { enabled: false };
     if (this.preferenceConsolidationInFlight) return { enabled: true, report: await this.preferenceConsolidationInFlight };
     const run = (async () => {
@@ -1583,7 +1606,8 @@ Users can use these commands:
   /** The capture of button offers and presses, or undefined without episodic memory wiring. */
   private async choiceCaptureIfEnabled(): Promise<ChoiceCapture | undefined> {
     if (!this.knowledgeEngine || !this.cognitiveConfig) return undefined;
-    // The same flag gate as the other episode writes.
+    // The same flag gate as the other episode writes, and the cycle switch.
+    if (!(await this.isLayerOn())) return undefined;
     if (!(await this.cognitiveConfig.isEpisodicMemoryEnabled().catch(() => false))) return undefined;
     if (!this.choiceCapture) this.choiceCapture = new ChoiceCapture(this.knowledgeEngine['triplestore'], this.agentId);
     return this.choiceCapture;
@@ -1679,7 +1703,7 @@ Users can use these commands:
       cyclesDropped: 0,
       undated: 0,
     };
-    if (!this.knowledgeEngine) return empty;
+    if (!this.knowledgeEngine || !(await this.isLayerOn())) return empty;
     const report: CleanupReport = await new CogCleanup(
       this.knowledgeEngine['triplestore'],
       this.knowledgeEngine.registry,
@@ -1730,6 +1754,7 @@ Users can use these commands:
       longtermGoalsCreated: 0,
     };
     if (!this.knowledgeEngine || !this.cognitiveConfig) return empty;
+    if (!(await this.isLayerOn())) return empty;
     if (!(await this.cognitiveConfig.isMetacognitionEnabled())) return empty;
     const meta = new Metacognition(this.knowledgeEngine['triplestore'], this.agentId);
     const window = { since, until };
@@ -1797,6 +1822,7 @@ Users can use these commands:
       noop: true,
     };
     if (!this.knowledgeEngine || !this.cognitiveConfig) return empty;
+    if (!(await this.isLayerOn())) return empty;
     const enabled = await this.cognitiveConfig.isRetentionEnabled();
     const em = new EpisodicMemory(this.knowledgeEngine['triplestore'], this.agentId);
     const report = await em.retentionTick(now, { enabled });
@@ -1821,6 +1847,7 @@ Users can use these commands:
     viewer?: GoalViewer,
   ): Promise<number> {
     if (!this.knowledgeEngine || !this.cognitiveConfig) return 0;
+    if (!(await this.isLayerOn())) return 0;
     if (!(await this.cognitiveConfig.isGoalStackEnabled())) return 0;
     const gs = new GoalStack(
       this.knowledgeEngine['triplestore'],
@@ -1875,6 +1902,7 @@ Users can use these commands:
         agentId: this.agentId,
         sessionId,
         enabled: async () =>
+          (await this.isLayerOn()) &&
           (await this.cognitiveConfig?.isGoalStackEnabled()) === true &&
           (await this.cognitiveConfig?.isEpisodicMemoryEnabled()) === true,
         onError: (e) => this.logger.warn({ err: e }, 'goal episode write failed'),
@@ -1906,6 +1934,7 @@ Users can use these commands:
   ): Promise<ArmGoalResult | undefined> {
     const goalStack = this.goalStackFor(req.sessionId);
     if (!goalStack) return undefined;
+    if (!(await this.isLayerOn())) return { ok: false, message: CYCLE_OFF_WRITE_REFUSAL };
     // The mandate is the owner's message-received episode, which the cycle writes
     // only while cog.flagEpisodicMemory is on.
     if (!(await this.cognitiveConfig?.isEpisodicMemoryEnabled().catch(() => false))) {
@@ -1935,6 +1964,7 @@ Users can use these commands:
   async updateGoalStep(req: UpdateGoalStepRequest): Promise<UpdateGoalStepResult | undefined> {
     const goalStack = this.goalStackFor(req.sessionId);
     if (!goalStack) return undefined;
+    if (!(await this.isLayerOn())) return { ok: false, message: CYCLE_OFF_WRITE_REFUSAL };
     return updateGoalStep({ goalStack }, req);
   }
 
@@ -2916,6 +2946,11 @@ Users can use these commands:
             : 'Cognitive architecture is not active (no knowledge engine).',
           sessionId: session.sessionId,
         };
+      }
+      // The commands that run a job of the layer write cognitive state: with the
+      // cycle off they change nothing. Setup commands (flags, cycle, defaults) stay open.
+      if (['retain', 'consolidate', 'consolidate-episodes', 'cleanup', 'scan', 'migrate'].includes(sub) && !(await this.isLayerOn())) {
+        return { text: CYCLE_OFF_WRITE_REFUSAL, sessionId: session.sessionId };
       }
       if (sub === 'retain') {
         const r = await this.runEpisodicRetention();

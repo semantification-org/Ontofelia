@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Behaviour change: `/cog cycle off` now switches off the whole cognitive layer.** The help text always said so, but initiative cycles, button-choice episodes, the consolidation jobs (procedural, episodic, preference), retention, cleanup, the metacognitive scan, goal migration, the derived self-model, the goal tools (`arm_goal`, `update_goal_step`) and owner notifications kept writing with the cycle off. With the cycle off none of them writes any more; the `/cog` job commands answer "Nothing was written", and an initiative wake runs no cycle and no model call. The flags themselves, `/cog flag`, `/cog cycle` and `/cog defaults` stay writable; turning the cycle on again restores everything as the other flags were left. A scheduled job that used to run with the cycle off (for example the daily episodic consolidation) now stops with it.
+
 ## [0.1.0] - 2026-11-20
 
 First tagged release since the initial publication. Release binaries of the native reasoner

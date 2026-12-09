@@ -76,6 +76,8 @@ describe('/cog consolidate-episodes', () => {
       new SkillExecutor(new SkillRegistry()), new PluginRegistry(), undefined, ke, undefined,
     );
     cfg = new CognitiveConfig(store, AGENT);
+    // The layer is on: its jobs and the initiative dispatcher do nothing with the cycle off.
+    await cfg.setCycleManagerEnabled(true);
     em = new EpisodicMemory(store, AGENT);
     // Three sessions of user "anna" assert the same triple.
     for (let i = 0; i < 3; i++) {

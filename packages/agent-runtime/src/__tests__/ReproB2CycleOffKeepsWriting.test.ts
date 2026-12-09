@@ -16,11 +16,11 @@ import * as os from 'os';
 import * as path from 'path';
 import { promises as fs } from 'fs';
 
-// Reproduction of a reported defect: the help text calls `/cog cycle off` the way
-// to switch off "the whole layer", but the command only flips the cycle-manager
-// flag. Initiative cycles, button-choice episodes and episodic consolidation are
-// gated elsewhere and keep writing. Each action has a positive control (cycle on,
-// the action writes) so a zero delta cannot come from a broken setup.
+// Regression guard: `/cog cycle off` is the switch for the whole cognitive layer
+// (the help text says so). With the cycle off, an initiative cycle, a button-choice
+// episode and an episodic consolidation run must write nothing. Each action has a
+// positive control (cycle on, the action writes) so a zero delta cannot come from
+// a broken setup.
 
 const AGENT = 'ontofelia';
 const COGT = 'urn:shared:ontology#cog/';
@@ -67,6 +67,8 @@ describe('/cog cycle off and the rest of the layer', () => {
   let runtime: AgentRuntime;
   let cfg: CognitiveConfig;
   let dataDir: string;
+  let sessDir: string;
+  let wsDir: string;
   let goalUri: string;
   let n = 0;
 
@@ -77,11 +79,13 @@ describe('/cog cycle off and the rest of the layer', () => {
     await store.initialize({ backend: 'oxigraph', type: 'embedded', dataDir, port: 0, endpoint: '' });
     const registry = GraphRegistry.create([AGENT]);
     const ke = new KnowledgeEngine(store, undefined, registry);
-    const sessionStore = new SessionStore(await fs.mkdtemp(path.join(os.tmpdir(), `reprob2-sess-${sid}-`)));
+    sessDir = await fs.mkdtemp(path.join(os.tmpdir(), `reprob2-sess-${sid}-`));
+    wsDir = path.join(os.tmpdir(), `reprob2-ws-${sid}`);
+    const sessionStore = new SessionStore(sessDir);
     runtime = new AgentRuntime(
       AGENT, mockConfig, new StubProvider(), sessionStore,
       new ToolRegistry(), new ToolPolicyEngine({ allow: [], deny: [] }),
-      new AuditLog(`/tmp/reprob2-ws-${sid}`), new SkillRegistry(),
+      new AuditLog(wsDir), new SkillRegistry(),
       new SkillExecutor(new SkillRegistry()), new PluginRegistry(), undefined, ke, undefined,
     );
     cfg = new CognitiveConfig(store, AGENT);
@@ -114,7 +118,7 @@ describe('/cog cycle off and the rest of the layer', () => {
 
   afterEach(async () => {
     await runtime.flushCognitiveWrites();
-    await fs.rm(dataDir, { recursive: true, force: true }).catch(() => {});
+    for (const d of [dataDir, sessDir, wsDir]) await fs.rm(d, { recursive: true, force: true }).catch(() => {});
   });
 
   const quads = async (graphPrefix?: string): Promise<number> => {
@@ -154,7 +158,7 @@ describe('/cog cycle off and the rest of the layer', () => {
       expect(await a.measure()).toBeGreaterThan(before);
     });
 
-    it.fails(`after /cog cycle off: ${a.name} writes nothing (${a.what} unchanged)`, async () => {
+    it(`after /cog cycle off: ${a.name} writes nothing (${a.what} unchanged)`, async () => {
       const off = await runtime.handleMessage(env('/cog cycle off'));
       expect(off.text).toContain('disabled');
       expect(await cfg.isCycleManagerEnabled()).toBe(false);

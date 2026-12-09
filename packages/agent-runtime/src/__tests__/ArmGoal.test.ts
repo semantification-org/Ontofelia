@@ -120,6 +120,8 @@ describe('arm_goal', () => {
     registry = GraphRegistry.create([AGENT]);
     cm = new CycleManager(store, registry, AGENT, undefined, { awaitPersist: true });
     cfg = new CognitiveConfig(store, AGENT);
+    // The layer is on: its jobs and the initiative dispatcher do nothing with the cycle off.
+    await cfg.setCycleManagerEnabled(true);
     scheduler = new FakeScheduler();
     dispatched = [];
     clockNow = new Date(NOW);

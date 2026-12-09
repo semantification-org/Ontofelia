@@ -376,9 +376,13 @@ message):
 - `/cog cycle off` turns the whole layer off for messages: they run on the
   legacy path again, and no new cycle, episode, skill-trace, working-memory or
   reflective record is written by a message. The other flags may stay on; they
-  have no effect on messages without the cycle. A scheduled background job
-  that has a flag of its own (the daily episodic consolidation) keeps running
-  until that flag is off too, so turn it off as well for a full stop.
+  have no effect on messages without the cycle. `flagCycleManager` is the
+  switch for the whole layer: with it off nothing else of the layer writes
+  either (initiative cycles, button-choice episodes, the consolidation, retention,
+  cleanup and scan jobs and their `/cog` commands, goal migration, the derived
+  self-model, the goal tools and owner notifications). Only the setup graph
+  stays writable (`/cog flag`, `/cog cycle`, `/cog defaults`), so the layer can
+  be switched back on; the other flags are not changed by `cycle off`.
 - With every flag off the system prompt is byte for byte the legacy prompt (the
   golden test `PromptGolden.test.ts` holds this for the existing-install path).
 

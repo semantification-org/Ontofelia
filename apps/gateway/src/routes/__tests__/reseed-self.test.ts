@@ -73,6 +73,8 @@ describe('POST /api/ontology/reseed-self and the derived self-model', () => {
   });
 
   it('with the flag on it re-derives, late tools included, and a removed tool disappears', async () => {
+    // The derived self-model is part of the layer: it needs the cycle on.
+    await agent!.handleMessage({ ...owner, text: '/cog cycle on' });
     const flag = await agent!.handleMessage({ ...owner, text: '/cog flag selfModelQuery on' });
     expect(flag.text).toContain('flagSelfModelQuery = true');
     const first = await reseed();

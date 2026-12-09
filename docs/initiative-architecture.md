@@ -104,6 +104,8 @@ triples):
   thing a mandate can validly point to (§5.1). `arm_goal` (§9) therefore
   refuses to work without this flag. The owner switches it with the chat
   command `/cog cycle on` and `/cog cycle off` (`CognitiveConfig.setCycleManagerEnabled`).
+  It is the switch for the whole layer: with it off a wake runs no cycle and no
+  model call, and no cognitive job, goal tool or notification writes.
   The command is refused for non-owners and for synthetic owner senders
   (scheduler, cron, webhook, initiative; `isHumanOwnerTurn`). `/initiative`
   says so when the flag is off, and `/cog health` shows its state.
