@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A re-asserted user fact now returns the canonical user subject IRI (and the resolved predicate and object IRIs) of the first store instead of a freshly slugged one.
+
 ## [0.1.0] - 2026-11-20
 
 First tagged release since the initial publication. Release binaries of the native reasoner

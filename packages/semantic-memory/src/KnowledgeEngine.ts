@@ -2114,6 +2114,32 @@ export class KnowledgeEngine {
       : this.storeFactUnbatched(fact, context);
   }
 
+  /**
+   * Read-only: the subject, predicate and object IRIs a first store of `fact`
+   * returns (user node, agent entity or label match for the subject, resolved
+   * predicate, resolved entity or literal for the object), without writing.
+   * The duplicate path of `storeFact` uses it so a re-assertion names the same
+   * terms as the claim it points at.
+   */
+  private async lookupFactTerms(
+    fact: FactInput,
+    context: FactContext,
+  ): Promise<{ subjectUri: string; predicateUri: string; objectUri: string }> {
+    const targetGraph = this.assertGraph(this.resolveTargetGraph(fact, context));
+    const scope = { agentId: context.agentId, userId: context.userId };
+    const subject = await this.lookupEntityUri(
+      fact.subject, fact.subjectType, targetGraph, this.canonicalSubjectUri(fact, context), scope,
+    );
+    const builtinUri = this.toPropertyUri(fact.predicate);
+    const predicateUri = BUILTIN_NAMESPACES.some(ns => builtinUri.startsWith(ns))
+      ? builtinUri
+      : (await this.findPropertyByLabel(fact.predicate, context.agentId)) ?? builtinUri;
+    const objectUri = fact.objectType === 'literal' || !fact.objectType
+      ? fact.object
+      : (await this.lookupEntityUri(fact.object, fact.objectType, targetGraph, undefined, scope)).uri;
+    return { subjectUri: subject.uri, predicateUri, objectUri };
+  }
+
   private async storeFactUnbatched(fact: FactInput, context: FactContext): Promise<StoreResult> {
     // Duplicate check — skip if triple already exists
     if (await this.isDuplicate(fact, context.agentId, context)) {
@@ -2122,13 +2148,10 @@ export class KnowledgeEngine {
       const reassertedClaimUri = context.recordReassertion === true
         ? await this.recordReassertion(fact, context)
         : undefined;
+      const terms = await this.lookupFactTerms(fact, context);
       return {
         success: true,
-        subjectUri: this.toEntityUri(fact.subject),
-        predicateUri: this.toPropertyUri(fact.predicate),
-        objectUri: fact.objectType === 'literal' || !fact.objectType
-          ? fact.object
-          : this.toEntityUri(fact.object),
+        ...terms,
         newEntities: [],
         newProperties: [],
         tripleCount: 0,  // 0 = duplicate, not stored
