@@ -149,9 +149,7 @@ describe('OxigraphAdapter SPARQL safety', () => {
           FILTER(CONTAINS(STR(?g), "inferred")) }`,
       );
       expect(derived.bindings ?? []).toHaveLength(1);
-      // Only the derivation's presence and text are asserted here; its exact decoded value
-      // is covered in InferredLiteralEscapes.repro.test.ts.
-      expect(derived.bindings![0].o.value).toMatch(/^line one.+line two$/);
+      expect(derived.bindings![0].o.value).toBe('line one\rline two');
     });
   });
 });

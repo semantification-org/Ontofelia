@@ -127,6 +127,24 @@ export class ReasonableEngine {
     return t.startsWith('<') && t.endsWith('>') ? t.slice(1, -1) : t;
   }
 
+  /**
+   * Decode the string escapes of an N-Triples literal body (`\t \b \n \r \f \" \' \\`,
+   * `\uXXXX`, `\UXXXXXXXX`) in one left-to-right pass, so `\\n` stays a backslash and an `n`.
+   */
+  private static decodeLiteral(body: string): string {
+    return body.replace(
+      /\\(?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|(.))/gs,
+      (match, u4: string | undefined, u8: string | undefined, ch: string | undefined) => {
+        if (u4 || u8) {
+          const cp = parseInt((u4 ?? u8)!, 16);
+          return cp <= 0x10ffff ? String.fromCodePoint(cp) : match;
+        }
+        const map: Record<string, string> = { t: '\t', b: '\b', n: '\n', r: '\r', f: '\f', '"': '"', "'": "'", '\\': '\\' };
+        return map[ch!] ?? match;
+      },
+    );
+  }
+
   /** Parse an N-Triples object term into a Triple object value. */
   private static parseTerm(term: string): Triple['object'] {
     const t = term.trim();
@@ -136,9 +154,10 @@ export class ReasonableEngine {
     // Literal: "value"[@lang][^^<datatype>]
     const litMatch = t.match(/^"((?:[^"\\]|\\.)*)"(?:@([\w-]+))?/);
     if (litMatch) {
+      const value = ReasonableEngine.decodeLiteral(litMatch[1]);
       return litMatch[2]
-        ? { type: 'literal', value: litMatch[1], language: litMatch[2] }
-        : { type: 'literal', value: litMatch[1] };
+        ? { type: 'literal', value, language: litMatch[2] }
+        : { type: 'literal', value };
     }
     // Fallback: treat as plain literal.
     return { type: 'literal', value: t };
