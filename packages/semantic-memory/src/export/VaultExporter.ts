@@ -77,6 +77,25 @@ function localName(iri: string): string {
   try { return decodeURIComponent(raw); } catch { return raw; }
 }
 
+/**
+ * Frontmatter key of a predicate. The short local name is used only when the
+ * importer maps it back to exactly this IRI (e.g. `livesIn` for
+ * `urn:ontofelia:core#livesIn`) and no reserved or host key is meant;
+ * otherwise the full IRI, which the importer keeps verbatim. A predicate that
+ * is neither falls back to its local name (lossy), or has no key when that is
+ * reserved or empty.
+ */
+function predicateKey(engine: KnowledgeEngine, iri: string): string | undefined {
+  const minted = (key: string): string | undefined => {
+    try { return engine.toPropertyUri(key); } catch { return undefined; }
+  };
+  const local = localName(iri);
+  const reserved = !local || local === 'label' || local === 'type' || RESERVED_KEYS.has(local);
+  if (!reserved && minted(local) === iri) return local;
+  if (minted(iri) === iri) return iri;
+  return reserved ? undefined : local;
+}
+
 /** Entity IRIs are minted with `_` for whitespace; undo that for display. */
 function displayName(iri: string): string {
   return localName(iri).replace(/_/g, ' ').trim() || iri;
@@ -193,10 +212,8 @@ WHERE {
     if (r.o.type === 'bnode') { skip(r.c.value, 'blank node object'); continue; }
     if (r.p.value === RDFS_LABEL) continue; // rendered as `label`
     if (r.o.type !== 'uri' && !r.o.value.trim()) { skip(r.c.value, 'empty literal'); continue; }
-    const key = r.p.value === RDF_TYPE ? 'type' : localName(r.p.value);
-    if (key === 'label') continue; // rendered as `label`, like rdfs:label
-    if (key !== 'type' && RESERVED_KEYS.has(key)) { skip(r.c.value, 'reserved key'); continue; }
-    if (!key) { skip(r.c.value, 'empty predicate name'); continue; }
+    const key = r.p.value === RDF_TYPE ? 'type' : predicateKey(engine, r.p.value);
+    if (!key) { skip(r.c.value, localName(r.p.value) ? 'reserved key' : 'empty predicate name'); continue; }
     const facts = bySubject.get(r.s.value) ?? new Map<string, Fact>();
     facts.set(`${r.p.value}\u0000${r.o.type}\u0000${r.o.value}\u0000${r.o.datatype ?? ''}\u0000${langOf(r.o) ?? ''}`, { p: r.p.value, o: r.o });
     bySubject.set(r.s.value, facts);
@@ -262,7 +279,7 @@ WHERE {
         if (f.o.type === 'uri') types.push(refValue(f.o.value));
         continue;
       }
-      const key = localName(f.p);
+      const key = predicateKey(engine, f.p)!;
       let v: Value;
       if (f.o.type === 'uri') {
         v = refValue(f.o.value);

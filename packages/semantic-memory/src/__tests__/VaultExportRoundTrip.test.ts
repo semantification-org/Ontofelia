@@ -6,7 +6,7 @@
  * Subjects: the importer names an entity by its label and mints its IRI from
  * it, so subject and object IRIs of the fresh store are not guaranteed to be
  * the source IRIs (a vault holds names, not IRIs). Facts are therefore
- * compared as (subject label, predicate local name, object kind + label or
+ * compared as (subject label, full predicate IRI, object kind + label or
  * literal text). An unlabelled absolute IRI object is compared by its IRI,
  * which is also what the importer labels it with.
  */
@@ -25,6 +25,7 @@ import { buildVaultExport, writeVaultExport } from '../export/VaultExporter.js';
 const AGENT = 'ontofelia';
 const WV = `urn:${AGENT}:worldview`;
 const CLAIMS = `urn:${AGENT}:claims`;
+const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 const RDFS_LABEL = 'http://www.w3.org/2000/01/rdf-schema#label';
 const SKOS_CONCEPT = 'http://www.w3.org/2004/02/skos/core#Concept';
 const SKOS_BROADER = 'http://www.w3.org/2004/02/skos/core#Broader';
@@ -68,12 +69,11 @@ async function factSet(engine: KnowledgeEngine, stripLang: boolean): Promise<str
   const labelRows = await engine.selectExplicitGraphs(`SELECT ?e ?l WHERE { GRAPH <${WV}> { ?e <${RDFS_LABEL}> ?l } }`);
   const label = new Map(labelRows.map(r => [r.e.value, r.l.value]));
   const name = (iri: string): string => label.get(iri) ?? iri;
-  const local = (iri: string): string => iri.slice(Math.max(iri.lastIndexOf('#'), iri.lastIndexOf('/')) + 1);
-  // The importer also stores each note's `label` key as a plain `label` fact;
+    // The importer also stores each note's `label` key as a plain `label` fact;
   // the exporter never emits that (it writes rdfs:label as `label`), so it is
   // not part of the exported fact set.
   return rows.filter(r => !r.p.value.endsWith('#label') || r.p.value === RDFS_LABEL).map(r => {
-    const p = r.p.value.endsWith('#type') ? 'type' : local(r.p.value);
+    const p = r.p.value === RDF_TYPE ? 'type' : r.p.value;
     const lang = r.o['xml:lang'] || r.o.language;
     const o = r.o.type === 'uri' ? `ref:${name(r.o.value)}`
       : `lit:${r.o.value}${lang && !stripLang ? `@${lang}` : ''}`;
@@ -179,9 +179,9 @@ describe('writeVaultExport round trip', () => {
     expect(expected.length).toBeGreaterThanOrEqual(11);
     expect(actual).toEqual(expected);
     // literals stay literals and references stay references
-    expect(actual).toContain('Alpha | refLike | lit:[[X]]');
-    expect(actual).toContain('Alpha | curieLike | lit:ex:thing');
-    expect(actual).toContain(`Alpha | narrower | ref:${SKOS_CONCEPT}`);
+    expect(actual).toContain('Alpha | urn:ontofelia:core#refLike | lit:[[X]]');
+    expect(actual).toContain('Alpha | urn:ontofelia:core#curieLike | lit:ex:thing');
+    expect(actual).toContain(`Alpha | urn:ontofelia:core#narrower | ref:${SKOS_CONCEPT}`);
     expect(actual).toContain('Alpha | type | ref:skos:Concept');
   });
 
@@ -189,9 +189,9 @@ describe('writeVaultExport round trip', () => {
     // The import side keeps plain literals only (the engine has no language
     // storage and was not extended). The tag is validated and reported as
     // unmapped; it is lost on re-import by design of the store, not of the export.
-    expect(await factSet(source.engine, false)).toContain('Alpha | cityName | lit:Köln@de');
-    expect(await factSet(fresh.engine, false)).toContain('Alpha | cityName | lit:Köln');
-    expect(await factSet(fresh.engine, false)).not.toContain('Alpha | cityName | lit:Köln@de');
+    expect(await factSet(source.engine, false)).toContain('Alpha | urn:ontofelia:core#cityName | lit:Köln@de');
+    expect(await factSet(fresh.engine, false)).toContain('Alpha | urn:ontofelia:core#cityName | lit:Köln');
+    expect(await factSet(fresh.engine, false)).not.toContain('Alpha | urn:ontofelia:core#cityName | lit:Köln@de');
     const dry = await importVault((await newEngine('vrt-dry-')).engine,
       { root: outDir, vaultName: 'rt3', agentId: AGENT, apply: false });
     const alpha = dry.notes.find(n => n.path.endsWith('/Alpha.md'))!;
