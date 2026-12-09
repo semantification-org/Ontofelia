@@ -2346,6 +2346,27 @@ export class KnowledgeEngine {
   }
 
   /**
+   * Whether one claim pattern 3 minted in the user's graph was withdrawn by the
+   * system: status "superseded", with the preference source kind, on the given
+   * subject and predicate (read-only). A claim the user retracted is not
+   * "superseded" and does not count.
+   */
+  async isWithdrawnConsolidatedPreferenceClaim(p: {
+    agentId: string; userKey: string; subjectUri: string; predicateUri: string; claimUri: string;
+  }): Promise<boolean> {
+    if (p.userKey === '' || p.userKey === 'all') return false;
+    const ONT = 'urn:shared:ontology#';
+    return this.triplestore.ask(`
+      ASK { GRAPH ${sparqlIri(GraphUriResolver.getClaimsGraph(p.agentId))} {
+        ${sparqlIri(p.claimUri)} a <${ONT}Claim> ; <${ONT}claimSubject> ${sparqlIri(p.subjectUri)} ;
+           <${ONT}claimPredicate> ${sparqlIri(p.predicateUri)} ;
+           <${ONT}assertedInGraph> ${sparqlIri(this.assertGraph(GraphUriResolver.getUserGraph(p.agentId, p.userKey)))} ;
+           <${ONT}sourceKind> "consolidation-preference" ;
+           <${ONT}status> "superseded" .
+      } }`);
+  }
+
+  /**
    * Withdraw preferences the preference consolidation (pattern 3) promoted
    * earlier, because a different value now supersedes them: each is retired
    * through the belief-revision path ({@link retireSupersededClaim}), so the

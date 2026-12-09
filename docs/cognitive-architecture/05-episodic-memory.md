@@ -441,6 +441,9 @@ With the flag off nothing is read or written.
   run: it writes the missing promotion episode and withdraws the earlier value
   (counted as `alreadyPromoted` or `alreadyPresent` and `superseded`, not as
   `promoted`); a complete shift writes nothing again.
+  A value withdrawn whose `consolidation-superseded` episode was lost is released
+  by the next run (its newest claim is "superseded"), so it is promoted again
+  when the user's newest choices return to it; a retraction by hand is never released.
 - **Not done.** A user already holding two preferences from before the shift
   rule is not repaired (withdrawal happens only for a qualified value). Retraction
   through `memory_retract` removes the triple from the user graph like any other

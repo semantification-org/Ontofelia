@@ -1307,6 +1307,24 @@ export class EpisodicMemory {
     return out;
   }
 
+  /**
+   * The claim the newest `consolidation-promoted` episode of one hash links
+   * (`cogt:hasClaim`), for the user's own episodes; undefined when there is no
+   * such episode or it links no claim. Read-only.
+   */
+  async latestPromotedClaim(userScope: UserScope, claimHash: string): Promise<string | undefined> {
+    assertScope(userScope);
+    if (!/^[0-9a-f]{64}$/.test(claimHash)) return undefined;
+    const hits = await this.runSelect(
+      `?ep <${COGT}episodeType> "consolidation-promoted" ; <${COGT}tags> ${sparqlStringLiteral(CLAIM_HASH_TAG + claimHash)} .`,
+      userScope,
+    );
+    let newest: EpisodeHit | undefined;
+    for (const h of hits) if (newest === undefined || compareIso(h.occurredAt, newest.occurredAt) > 0) newest = h;
+    if (newest === undefined) return undefined;
+    return (await this.multiValued(`<${COGT}hasClaim>`, [newest.uri])).get(newest.uri)?.[0];
+  }
+
   private async runSelect(constraint: string, userScope: UserScope): Promise<EpisodeHit[]> {
     const graph = this.graphUri();
     const sparql = `
