@@ -1,4 +1,4 @@
-import { normalizeTelegramOwnerId } from '@ontofelia/channels';
+import { classifyTelegramOwnerId } from '@ontofelia/channels';
 
 /**
  * Owner delivery-target resolution for proactive notifications
@@ -17,7 +17,9 @@ import { normalizeTelegramOwnerId } from '@ontofelia/channels';
  * whenever it is set, so the target is never a user whom the identity check
  * (`resolveTelegramSender`) treats as a non-owner. The sole-allowlist fallback
  * is used only when no owner id is set (legacy mode, where every approved
- * account is the owner).
+ * account is the owner). A set but malformed owner id makes nobody the owner,
+ * so it yields no target (reason 'invalid-owner-id') instead of falling back
+ * to the allowlist.
  */
 export interface OwnerTargetInput {
   /** config.notifications.target — explicit override, highest precedence. */
@@ -28,7 +30,7 @@ export interface OwnerTargetInput {
    * channels.telegram.ownerId — the owner's Telegram user id. In a DM the chat
    * id equals the user id, so it doubles as the delivery target.
    */
-  ownerId?: string;
+  ownerId?: string | number | null;
   /** senderIds of the telegram allowlist (DMs: senderId === chatId). */
   allowlistSenderIds: string[];
 }
@@ -37,14 +39,15 @@ export interface OwnerTargetResult {
   /** The resolved owner target, or undefined when none can be trusted. */
   target?: string;
   /** Why no target was resolved — for a clear one-time operator warning. */
-  reason?: 'ambiguous-allowlist' | 'no-allowlist';
+  reason?: 'ambiguous-allowlist' | 'no-allowlist' | 'invalid-owner-id';
 }
 
 export function resolveOwnerTarget(input: OwnerTargetInput): OwnerTargetResult {
   if (input.configuredTarget) return { target: input.configuredTarget };
   if (input.ownerChatId) return { target: input.ownerChatId };
-  const ownerId = normalizeTelegramOwnerId(input.ownerId);
-  if (ownerId !== undefined) return { target: ownerId };
+  const owner = classifyTelegramOwnerId(input.ownerId);
+  if (owner.kind === 'valid') return { target: owner.id };
+  if (owner.kind === 'malformed') return { reason: 'invalid-owner-id' };
   const ids = input.allowlistSenderIds ?? [];
   // Legacy mode (no owner id): ONLY trust the allowlist when there is exactly one entry (the sole
   // allowlisted user is unambiguously the owner). Never guess among several.

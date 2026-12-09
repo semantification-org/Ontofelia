@@ -7,7 +7,7 @@ import { startGateway } from '../../index.js';
 import { getDefaultConfig } from '@ontofelia/config';
 import { AgentRuntime, GoalStack } from '@ontofelia/agent-runtime';
 import {
-  EpisodicMemory, GraphRegistry, GraphUriResolver, KnowledgeEngine, OxigraphAdapter, ProceduralMemory,
+  EpisodicMemory, GraphRegistry, InProcessQueryExecutor, GraphUriResolver, KnowledgeEngine, OxigraphAdapter, ProceduralMemory,
   SHARED_GRAPHS,
 } from '@ontofelia/semantic-memory';
 import type { SparqlResult, RdfTerm } from '@ontofelia/core';
@@ -80,7 +80,9 @@ function shapesFor(iri: string): Array<[string, string]> {
     ['FROM NAMED + GRAPH <iri>', `SELECT * FROM NAMED <${iri}> WHERE { GRAPH <${iri}> { ${body} } }`],
     ['ASK GRAPH <iri>', `ASK { GRAPH <${iri}> { ${body} } }`],
     ['nested SELECT', `SELECT * WHERE { { SELECT * WHERE { GRAPH <${iri}> { ${body} } } } }`],
-    ['UNION', `SELECT * WHERE { { GRAPH <${EX}none> { ${body} } } UNION { GRAPH <${iri}> { ${body} } } }`],
+    // The first branch is an allowed graph, so a refusal can only come from the second branch.
+    ['UNION', `SELECT * WHERE { { GRAPH <${SHARED_GRAPHS.ONTOLOGY}> { ${body} } } UNION { GRAPH <${iri}> { ${body} } } }`],
+    ['UNION (refused graph first)', `SELECT * WHERE { { GRAPH <${iri}> { ${body} } } UNION { GRAPH <${SHARED_GRAPHS.ONTOLOGY}> { ${body} } } }`],
     ['OPTIONAL', `SELECT * WHERE { GRAPH <${SHARED_GRAPHS.ONTOLOGY}> { ?a ?b ?c } OPTIONAL { GRAPH <${iri}> { ${body} } } }`],
     ['FILTER EXISTS', `SELECT * WHERE { GRAPH <${SHARED_GRAPHS.ONTOLOGY}> { ?s ?p ?o FILTER EXISTS { GRAPH <${iri}> { ?s ?x ?y } } } }`],
     ['MINUS', `SELECT * WHERE { GRAPH <${SHARED_GRAPHS.ONTOLOGY}> { ?s ?p ?o } MINUS { GRAPH <${iri}> { ?s ?x ?y } } }`],
@@ -138,6 +140,15 @@ describe('refusal per graph family (fastify + embedded oxigraph)', () => {
       expect(viaFrom.json().bindings).toHaveLength(1);
     });
   }
+
+  it('positive control: a UNION of two allowed graphs is served with rows from both', async () => {
+    const [a, b] = [SHARED_GRAPHS.ONTOLOGY, R.getWorldviewGraph(AGENT)];
+    const res = await post(
+      `SELECT ?o WHERE { { GRAPH <${a}> { <${EX}row> <${EX}in> ?o } } UNION { GRAPH <${b}> { <${EX}row> <${EX}in> ?o } } }`,
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.json().bindings.map((row: { o: { value: string } }) => row.o.value).sort()).toEqual([a, b].sort());
+  });
 
   it('names every family of the graph registry and of GraphUriResolver exactly once', () => {
     // The two lists above must cover what exists: a graph builder added later
@@ -435,9 +446,11 @@ class UnionDefaultGraphAdapter extends OxigraphAdapter {
 describe('canary on a backend whose default graph is the union (fuseki unionDefaultGraph-like)', () => {
   let app: FastifyInstance;
   let store: UnionDefaultGraphAdapter;
+  let executor: InProcessQueryExecutor;
   let dataDir: string;
   const post = (query: string) =>
     app.inject({ method: 'POST', url: '/api/knowledge/sparql', payload: { query } });
+  const LEAKING_QUERY = 'SELECT ?o WHERE { ?s ?p ?o FILTER(CONTAINS(STR(?o), "CANARY-FACT")) }';
 
   beforeAll(async () => {
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sparql-union-priv-'));
@@ -452,8 +465,12 @@ describe('canary on a backend whose default graph is the union (fuseki unionDefa
     await new EpisodicMemory(store, AGENT).append({
       episodeType: 'message-received', sessionId: 'sess-b', forUser: USER_B, payload: CANARY_EPISODE,
     });
+    // The route runs its queries through this executor, which calls the union-default-graph
+    // query() above. Without it the route would build a worker executor over a replica of
+    // its own, with no union semantics.
+    executor = new InProcessQueryExecutor(store);
     app = Fastify();
-    await app.register(memoryRoutes, { triplestore: store, sparqlExecutor: undefined } as unknown as GatewayContext);
+    await app.register(memoryRoutes, { triplestore: store, sparqlExecutor: executor } as unknown as GatewayContext);
     await app.ready();
   });
 
@@ -462,9 +479,18 @@ describe('canary on a backend whose default graph is the union (fuseki unionDefa
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
-  it('positive control: the union default graph really exposes the canary to a graph-less query', async () => {
-    const direct = await store.query('SELECT ?o WHERE { ?s ?p ?o FILTER(CONTAINS(STR(?o), "CANARY-FACT")) }');
+  it('positive control: the executor the route uses really exposes the canary to a graph-less query', async () => {
+    // Same executor object the route was registered with, so control and refusal share one backend.
+    const viaExecutor = await executor.execute(LEAKING_QUERY, 1000);
+    expect(JSON.stringify(viaExecutor)).toContain(CANARY_FACT);
+    const direct = await store.query(LEAKING_QUERY);
     expect(JSON.stringify(direct)).toContain(CANARY_FACT);
+  });
+
+  it('the route refuses that same graph-less query instead of returning the canary', async () => {
+    const res = await post(LEAKING_QUERY);
+    expect(res.statusCode).toBe(400);
+    expect(res.body).not.toContain(CANARY_FACT);
   });
 
   it('refuses every shape that would read it', async () => {

@@ -48,6 +48,7 @@ describe('telegram choice capture', { timeout: 60_000 }, () => {
   let cfg: CognitiveConfig;
   let em: EpisodicMemory;
   let dataDir: string;
+  let sessionDir: string;
 
   beforeEach(async () => {
     const sid = Math.random().toString(36).slice(2);
@@ -55,8 +56,9 @@ describe('telegram choice capture', { timeout: 60_000 }, () => {
     store = new OxigraphAdapter();
     await store.initialize({ backend: 'oxigraph', type: 'embedded', dataDir, port: 0, endpoint: '' });
     const ke = new KnowledgeEngine(store, undefined, GraphRegistry.create([AGENT]));
+    sessionDir = await fs.mkdtemp(path.join(os.tmpdir(), `tgchoice-sess-${sid}-`));
     runtime = new AgentRuntime(
-      AGENT, agentConfig, new StubProvider(), new SessionStore(await fs.mkdtemp(path.join(os.tmpdir(), `tgchoice-sess-${sid}-`))),
+      AGENT, agentConfig, new StubProvider(), new SessionStore(sessionDir),
       new ToolRegistry(), new ToolPolicyEngine({ allow: [], deny: [] }),
       new AuditLog(`/tmp/tgchoice-ws-${sid}`), new SkillRegistry(),
       new SkillExecutor(new SkillRegistry()), new PluginRegistry(), undefined, ke, undefined,
@@ -68,6 +70,7 @@ describe('telegram choice capture', { timeout: 60_000 }, () => {
   afterEach(async () => {
     await runtime.flushCognitiveWrites();
     await fs.rm(dataDir, { recursive: true, force: true }).catch(() => {});
+    await fs.rm(sessionDir, { recursive: true, force: true }).catch(() => {});
   });
 
   async function setup() {
