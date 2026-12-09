@@ -274,7 +274,11 @@ If dispatch throws, `recordWakeFailure` increments `consecutiveFailures`. At
 `initiative-failures-exceeded` and stops waking until something unblocks it.
 A successful dispatch clears the counter. When the goal is `resolved` or
 `abandoned` after a cycle, its goal session is archived; when it is still
-`active` with a `wakeAt`, the next wake is registered.
+`active` with a `wakeAt`, the next wake is registered. A blocked goal has no
+wake job, so `update_goal_step` registers one when it sets a blocked goal
+`active` again and the goal has a `wakeAt` and a valid mandate (a wake in the
+past fires after the usual short delay, through the guards; a failed
+registration does not fail the status update and is reported as a warning).
 
 ## 6. The initiative cycle
 
