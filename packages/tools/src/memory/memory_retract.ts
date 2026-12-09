@@ -21,8 +21,9 @@ export class MemoryRetractTool implements ToolDefinition {
   description =
     'Hard-delete a fact and its provenance (claim + evidence) from the knowledge graph. ' +
     'Traceless removal for privacy/retention — not normal belief revision. ' +
-    'Do not use for corrections or updates — new facts supersede old ones automatically; ' +
-    'use only when the user explicitly asks to forget or delete.';
+    'Use it when the user asks to forget or delete a fact, or to remove the wrong value of a multi-valued property ' +
+    'after a correction (then `object` must be given, otherwise all values of the predicate are deleted). ' +
+    'Do not use it for a single-valued (functional) property: a new fact supersedes the old one automatically.';
   category: ToolCategory = 'memory';
   permissions: ToolPermission[] = ['memory:delete'];
   hostOnly = true;
