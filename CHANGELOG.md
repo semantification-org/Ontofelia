@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The long-term goal that the cross-cycle scan creates for a chronic impasse now appears in the goal stack; goals already stored without an update time are read with their creation time.
 - Literals derived by the reasoner now have their N-Triples escapes (`\"`, `\\`, `\n`, `\r`, `\uXXXX`) decoded, so a value with quotes, backslashes or line breaks reads back exactly as stored instead of gaining a second layer of escaping.
+- The core ontology now declares the claim metadata terms the engine writes (`learnedAt`, `acceptedAt`, `confidence`, `confidenceLabel`, `sourceKind`, `ingestionRunId`, `sessionId`); they were written but undeclared. No derived triples change.
 
 ## [0.1.0] - 2026-11-20
 
