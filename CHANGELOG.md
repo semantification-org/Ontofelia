@@ -51,6 +51,7 @@ Rust toolchain.
 - The README now states that the evaluation pilot gave Ontofelia pre-parsed facts, so the LLM parser was not in the measured path.
 
 ### Fixed
+- The semantic-memory tests now run in one per-run temporary root that is always removed, so a test run no longer leaves hundreds of directories in the system temp directory.
 - **An approved ontology proposal now takes effect.** Approving a proposal, rolling back and starting the gateway load the active ontology version into the graph `urn:<agent>:ontology`; before, the version only existed as a file and no reader saw it, so a declared `owl:FunctionalProperty` never changed belief revision. The functional-property check, the label lookup, the parser context, conflict detection and `ontology_inspect` read the graph. See `docs/knowledge-graph-concept.md`.
 - `ontology_propose` with `autoApprove` no longer approves for every caller: it takes the verified owner in a live conversation; for anyone else the proposal stays pending and the tool result says so.
 - The Oxigraph adapter's `deleteGraph` no longer fails for a graph that does not exist.
