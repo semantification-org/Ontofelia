@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Literals derived by the reasoner now have their N-Triples escapes (`\"`, `\\`, `\n`, `\r`, `\uXXXX`) decoded, so a value with quotes, backslashes or line breaks reads back exactly as stored instead of gaining a second layer of escaping.
 - The core ontology now declares the claim metadata terms the engine writes (`learnedAt`, `acceptedAt`, `confidence`, `confidenceLabel`, `sourceKind`, `ingestionRunId`, `sessionId`); they were written but undeclared. No derived triples change.
 
+- A re-asserted user fact now returns the canonical user subject IRI (and the resolved predicate and object IRIs) of the first store instead of a freshly slugged one.
+
 ## [0.1.0] - 2026-11-20
 
 First tagged release since the initial publication. Release binaries of the native reasoner
