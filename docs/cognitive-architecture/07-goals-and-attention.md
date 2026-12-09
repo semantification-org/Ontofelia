@@ -385,7 +385,10 @@ twice for the same conflict).
 
 **Decision tree, steps 1-2 (per turn, over the sender's own goals only).**
 
-1. A satisfaction cue resolves the top goal, a cancel cue abandons it. The cue
+1. A satisfaction cue resolves the top goal, a cancel cue abandons it. The top
+   goal is the one the previous turn of this session and user worked on, if it
+   is still open; after a restart, or when that goal is gone, it is the newest
+   open goal. The cue
    lists live in `GoalLifecycle.ts` (`SATISFACTION_CUES`, `CANCEL_CUES`). A cue
    counts only as a whole short message (at most seven words, cue plus filler
    words such as "thanks", "bitte"), never with a question mark. Plain thanks
