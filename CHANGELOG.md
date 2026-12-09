@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A closing cue ("passt", "stop") now closes the goal the previous turn worked on, not the newest goal when the previous turn continued an older one; after a restart it still closes the newest open goal.
+
 ## [0.1.0] - 2026-11-20
 
 First tagged release since the initial publication. Release binaries of the native reasoner

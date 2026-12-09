@@ -1041,7 +1041,10 @@ export class CycleManager {
               : await this.manageInitiativeGoals(gs, options.initiativeGoalUri);
           const goal = managed.goal;
           goalConflict = managed.conflict;
-          if (mcOn) signals.goalDrift = this.noteTopGoal(sessionId, userKey, goal, goalExtras.cause);
+          // The previous turn's top goal is remembered with metacognition off too: a
+          // closing cue closes it. Only the drift signal depends on the flag.
+          const drift = this.noteTopGoal(sessionId, userKey, goal, goalExtras.cause);
+          if (mcOn) signals.goalDrift = drift;
           activeGoalUri = goal.uri;
           activeGoalType = goal.goalType;
           goalType = goal.goalType;
@@ -1378,7 +1381,10 @@ export class CycleManager {
       return this.implicitGoal(gs, userKey, extras);
     }
     if (signal) {
-      const [top, ...rest] = candidates;
+      // The goal the previous turn worked on, if it is still a candidate; else the newest.
+      const previousUri = this.lastTopGoal.get(`${sessionId}\u0000${userKey}`);
+      const top = candidates.find((g) => g.uri === previousUri) ?? candidates[0];
+      const rest = candidates.filter((g) => g !== top);
       await gs.setStatus(top.uri, signal === 'satisfied' ? 'resolved' : 'abandoned');
       candidates = rest;
       const next = candidates[0] ?? armed[0];
