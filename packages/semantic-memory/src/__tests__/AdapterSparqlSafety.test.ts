@@ -129,6 +129,10 @@ describe('OxigraphAdapter SPARQL safety', () => {
 
     it('a literal object with CR does not make reasoning fail', async () => {
       const engine = new KnowledgeEngine(store);
+      // Give the reasoner something to derive from the fact: notes is a sub-property of remarks.
+      await store.update(`INSERT DATA { GRAPH <urn:shared:ontology> {
+        <urn:ontofelia:core#notes> <http://www.w3.org/2000/01/rdf-schema#subPropertyOf> <urn:ontofelia:core#remarks> .
+      } }`);
       const r = await engine.storeFact(
         {
           subject: 'Anna', subjectType: 'Person', predicate: 'notes',
@@ -139,6 +143,13 @@ describe('OxigraphAdapter SPARQL safety', () => {
       expect(r.success).toBe(true);
       const messages = errSpy.mock.calls.map((c) => String(c[0]));
       expect(messages.filter((m) => m.includes('Reasoning failed'))).toEqual([]);
+      // The derivation exists, so reasoning ran to the end and did not just come back empty.
+      const derived = await store.query(
+        `SELECT ?o WHERE { GRAPH ?g { <urn:ontofelia:entity:Anna> <urn:ontofelia:core#remarks> ?o }
+          FILTER(CONTAINS(STR(?g), "inferred")) }`,
+      );
+      expect(derived.bindings ?? []).toHaveLength(1);
+      expect(derived.bindings![0].o.value).toBe('line one\rline two');
     });
   });
 });
