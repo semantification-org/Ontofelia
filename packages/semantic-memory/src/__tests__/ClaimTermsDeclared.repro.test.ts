@@ -1,19 +1,16 @@
 /**
- * Repro: the core ontology does not declare every claim term the engine writes.
+ * Regression guard: every `core:` term the engine writes for claims and
+ * conflicts must be declared in the shipped core ontology.
  *
- * The completeness test in ClaimSupersededBy.test.ts filters a list of terms
- * out before checking that each `core:` term the engine writes is declared in
- * the shipped ontology. This file runs the same check without that filter,
- * for the terms that are really written for the claims of that test, and
- * lists every undeclared term in the failure message.
- *
- * Asserts the CORRECT behaviour (nothing undeclared) and is `it.fails` while
- * the ontology lacks declarations. The control checks that the written terms
- * are found at all and that a declared term is recognised as declared.
+ * The completeness check in ClaimSupersededBy.test.ts skips a list of
+ * optional metadata terms. This file runs the same check on a real storeFact
+ * round trip with no skip list and names every undeclared term in the failure
+ * message. The control checks that terms are written at all and that the
+ * check tells a declared term from an undeclared one.
  * Real round-trips on the embedded OxigraphAdapter.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
-import { mkdtempSync, readFileSync } from 'fs';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
@@ -30,6 +27,7 @@ const ctx = { agentId: AGENT, userId: 'alice', sessionId: 's', isOwner: false };
 const TTL = join(dirname(fileURLToPath(import.meta.url)), '..', 'ontologies', 'ontofelia-core.ttl');
 
 let store: OxigraphTestAdapter;
+let dataDir: string;
 let engine: KnowledgeEngine;
 
 const livesIn = (place: string) => engine.storeFact(
@@ -50,14 +48,20 @@ const isDeclared = (t: string) => store.ask(`ASK { GRAPH <urn:test:tbox> { <${t}
 
 beforeEach(async () => {
   store = createOxigraphTestAdapter();
+  dataDir = mkdtempSync(join(tmpdir(), 'claim-terms-'));
   await store.initialize({ backend: 'oxigraph', type: 'embedded',
-    dataDir: mkdtempSync(join(tmpdir(), 'claim-terms-')), port: 0, endpoint: '' } as never);
+    dataDir, port: 0, endpoint: '' } as never);
   engine = new KnowledgeEngine(store as never);
   await store.update(`INSERT DATA { GRAPH <urn:shared:ontology> {
     <${LIVES}> a <${OWL}ObjectProperty>, <${OWL}FunctionalProperty> . } }`);
   await store.putGraph('urn:test:tbox', readFileSync(TTL, 'utf-8'), 'turtle');
   await livesIn('Hamburg');
   await livesIn('Berlin');
+});
+
+afterEach(async () => {
+  await store.stop();
+  rmSync(dataDir, { recursive: true, force: true });
 });
 
 describe('every core: term written for claims and conflicts is declared (no filter)', () => {
@@ -68,7 +72,7 @@ describe('every core: term written for claims and conflicts is declared (no filt
     expect(await isDeclared(`${CORE}noSuchTermEverWritten`)).toBe(false);
   });
 
-  it.fails('no written term is undeclared', async () => {
+  it('no written term is undeclared', async () => {
     const undeclared: string[] = [];
     for (const t of await writtenTerms()) if (!(await isDeclared(t))) undeclared.push(t);
     expect(undeclared, `undeclared: ${undeclared.join(', ')}`).toEqual([]);

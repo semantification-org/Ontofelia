@@ -125,10 +125,9 @@ describe('the claim model is declared in the core ontology', () => {
       { GRAPH <${CLAIMS}> { ?s ?t ?o } } UNION { GRAPH <${CONFLICTS}> { ?s ?t ?o } }
       FILTER(STRSTARTS(STR(?t), "${CORE}")) }`);
     expect(used.length).toBeGreaterThan(8);
-    // The filtered terms that are really written are checked, unfiltered, in ClaimTermsDeclared.repro.test.ts.
     // Terms that describe evidence or optional metadata are out of scope here;
     // the ones that matter for claims and conflicts must be declared.
-    const mustDeclare = used.map(b => b.t.value).filter(t => !/(learnedAt|acceptedAt|confidence|confidenceLabel|sourceKind|ingestionRunId|sessionId|sourceMessageId|sourceSpan|hasEvidence|evidenceGraph|targetGraph)$/.test(t));
+    const mustDeclare = used.map(b => b.t.value).filter(t => !/(sourceMessageId|sourceSpan|hasEvidence|evidenceGraph|targetGraph)$/.test(t));
     for (const t of mustDeclare) {
       expect(await store.ask(`ASK { GRAPH <urn:test:tbox> { <${t}> a ?k } }`), t).toBe(true);
     }

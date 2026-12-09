@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The core ontology now declares the claim metadata terms the engine writes (`learnedAt`, `acceptedAt`, `confidence`, `confidenceLabel`, `sourceKind`, `ingestionRunId`, `sessionId`); they were written but undeclared. No derived triples change.
+
 ## [0.1.0] - 2026-11-20
 
 First tagged release since the initial publication. Release binaries of the native reasoner
