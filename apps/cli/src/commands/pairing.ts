@@ -5,6 +5,7 @@ import chalk from 'chalk';
 
 import { confirm } from '@inquirer/prompts';
 import { loadConfig } from '@ontofelia/config';
+import { classifyTelegramOwnerId } from '@ontofelia/core';
 
 export const PAIRING_APPROVE_WARNING =
   'WARNING: Approving a Telegram pairing gives that person the same rights as the owner: ' +
@@ -29,7 +30,7 @@ type OwnerAwareConfig = { channels?: { telegram?: { ownerId?: string | number } 
 /** True when the Telegram owner id is configured, so approval grants no owner rights. */
 export function telegramOwnerConfigured(config: OwnerAwareConfig): boolean {
   const id = config?.channels?.telegram?.ownerId;
-  return id !== undefined && id !== null && String(id) !== '';
+  return classifyTelegramOwnerId(id).kind !== 'unset';
 }
 
 /** Best effort: an unreadable config means the conservative legacy warning. */

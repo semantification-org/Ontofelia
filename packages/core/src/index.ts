@@ -15,3 +15,4 @@ export * from './result.js';
 export * from './humanTurn.js';
 export * from './cogUserKey.js';
 export * from './time.js';
+export * from './telegramOwnerId.js';
