@@ -54,8 +54,11 @@
  * status "superseded" and a link to the new claim. A `consolidation-superseded`
  * episode of the same user records it (tags `old-value:`, `new-value:`,
  * `superseded-hash:`, `claim-hash:` of the new promotion) and counts as
- * `superseded` in the report. Withdrawal happens only on a promotion, never
- * from an `alreadyPromoted` or `alreadyPresent` candidate.
+ * `superseded` in the report. Withdrawal happens only for a qualified value: on
+ * its promotion, or when an interrupted run left it promoted (`alreadyPromoted`)
+ * or present (`alreadyPresent`) with its promotion episode missing or the earlier
+ * value still standing; the next run then completes the shift and writes nothing
+ * when it is complete.
  *
  * A system withdrawal is NOT a user retraction. The `superseded-hash:` tag
  * releases the withdrawn value's ledger entry (a later `consolidation-promoted`
@@ -355,49 +358,46 @@ export class PreferenceConsolidation {
     const subject = userEntityUri(graphKey);
     let written = 0;
     for (const c of qualified) {
+      // A run interrupted between the promotion and the withdrawal of the
+      // earlier value leaves B registered or present; the skip paths below
+      // therefore still complete the shift (episode if missing, then withdrawal).
+      let claimUri: string | undefined;
+      let episodeMissing = false;
       if (ledger.has(c.hash)) {
         report.alreadyPromoted++;
-        continue;
+      } else {
+        if (written >= promotionBudget) {
+          report.deferred++;
+          continue;
+        }
+        const sources = [...new Set(c.choices.flatMap((u) => [u.choice.uri, u.offer.uri]))].sort();
+        const res = await this.engine.promoteToUserGraph({
+          agentId: this.agentId,
+          userKey: graphKey,
+          subjectUri: subject,
+          predicateUri: CORE_PREFERENCE_PREDICATE,
+          object: { kind: 'literal', value: preferenceObject(c.chosen, c.values) },
+          sourceEpisodes: sources,
+          supportClaims: [],
+          claimHash: c.hash,
+          sourceKind: PREFERENCE_SOURCE_KIND,
+          sourceSpan: `Consolidated from ${c.choices.length} choices over the same ${c.values.length} alternatives.`,
+        });
+        if (res.outcome === 'already-present') {
+          report.alreadyPresent++;
+          episodeMissing = true;
+        } else if (res.outcome !== 'promoted') {
+          // already-known / conflict cannot arise for a preference; counted, never written.
+          report.deferred++;
+          continue;
+        } else {
+          claimUri = res.claimUri;
+          await this.writePromotionEpisode(c.hash, claimUri, userKey, graph, subject, now);
+          ledger.add(c.hash);
+          written++;
+          report.promoted++;
+        }
       }
-      if (written >= promotionBudget) {
-        report.deferred++;
-        continue;
-      }
-      const sources = [...new Set(c.choices.flatMap((u) => [u.choice.uri, u.offer.uri]))].sort();
-      const res = await this.engine.promoteToUserGraph({
-        agentId: this.agentId,
-        userKey: graphKey,
-        subjectUri: subject,
-        predicateUri: CORE_PREFERENCE_PREDICATE,
-        object: { kind: 'literal', value: preferenceObject(c.chosen, c.values) },
-        sourceEpisodes: sources,
-        supportClaims: [],
-        claimHash: c.hash,
-        sourceKind: PREFERENCE_SOURCE_KIND,
-        sourceSpan: `Consolidated from ${c.choices.length} choices over the same ${c.values.length} alternatives.`,
-      });
-      if (res.outcome === 'already-present') {
-        report.alreadyPresent++;
-        continue;
-      }
-      if (res.outcome !== 'promoted') {
-        // already-known / conflict cannot arise for a preference; counted, never written.
-        report.deferred++;
-        continue;
-      }
-      await this.episodic.append({
-        episodeType: 'consolidation-promoted',
-        occurredAt: now,
-        forUser: userKey,
-        factGraph: graph,
-        about: [subject],
-        hasClaim: res.claimUri ? [res.claimUri] : [],
-        tags: ['consolidation', PREFERENCE_PROMOTION_TAG, `${CLAIM_HASH_TAG}${c.hash}`],
-        salience: 0.3,
-      });
-      ledger.add(c.hash);
-      written++;
-      report.promoted++;
 
       // The shift: earlier preferences of pattern 3 over the same signature with
       // another value are withdrawn (provenance and ledger decide what is ours).
@@ -405,14 +405,24 @@ export class PreferenceConsolidation {
         .filter((w) => w !== c.chosen)
         .map((w) => ({ w, hash: preferenceClaimHash(hashKey, c.signature, w) }))
         .filter((r) => ledger.has(r.hash));
-      if (rivals.length > 0 && res.claimUri) {
+      if (claimUri === undefined && (episodeMissing || rivals.length > 0)) {
+        // Only a claim this consolidation minted for B counts; none means nothing to complete.
+        claimUri = await this.engine.findConsolidatedPreferenceClaim({
+          agentId: this.agentId, userKey: graphKey, subjectUri: subject, predicateUri: CORE_PREFERENCE_PREDICATE, claimHash: c.hash,
+        });
+        if (claimUri !== undefined && episodeMissing) {
+          await this.writePromotionEpisode(c.hash, claimUri, userKey, graph, subject, now);
+          ledger.add(c.hash);
+        }
+      }
+      if (rivals.length > 0 && claimUri) {
         const withdrawn = await this.engine.withdrawConsolidatedPreferences({
           agentId: this.agentId,
           userKey: graphKey,
           subjectUri: subject,
           predicateUri: CORE_PREFERENCE_PREDICATE,
           claimHashes: rivals.map((r) => r.hash),
-          supersedingClaimUri: res.claimUri,
+          supersedingClaimUri: claimUri,
         });
         for (const gone of withdrawn) {
           const old = rivals.find((r) => r.hash === gone.claimHash) as { w: string; hash: string };
@@ -435,5 +445,20 @@ export class PreferenceConsolidation {
       }
     }
     return written;
+  }
+
+  private async writePromotionEpisode(
+    hash: string, claimUri: string | undefined, userKey: string, graph: string, subject: string, now: Date,
+  ): Promise<void> {
+    await this.episodic.append({
+      episodeType: 'consolidation-promoted',
+      occurredAt: now,
+      forUser: userKey,
+      factGraph: graph,
+      about: [subject],
+      hasClaim: claimUri ? [claimUri] : [],
+      tags: ['consolidation', PREFERENCE_PROMOTION_TAG, `${CLAIM_HASH_TAG}${hash}`],
+      salience: 0.3,
+    });
   }
 }
