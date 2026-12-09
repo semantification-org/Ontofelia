@@ -11,12 +11,17 @@
  *
  * The tests assert that a shift still withdraws the old preference after a
  * sweep at cold age and at frozen age, and that other episodes are still
- * collapsed or reduced (so the sweep demonstrably ran).
+ * collapsed or reduced (so the sweep demonstrably ran). A further test runs
+ * the sweep after a shift, when a `consolidation-superseded` episode exists:
+ * the withdrawal must survive the sweep, or the withdrawn preference would
+ * count as active again and a shift back would leave two standing.
  * Real OxigraphAdapter, real KnowledgeEngine, real EpisodicMemory; explicit
  * times, no sleeping.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { TriplestoreAdapter } from '@ontofelia/core';
 import { createOxigraphTestAdapter } from './helpers/oxigraphTestAdapter.js';
 import { KnowledgeEngine } from '../KnowledgeEngine.js';
@@ -49,7 +54,7 @@ describe('retention and the promotion ledger', { timeout: 60_000 }, () => {
   let n = 0;
 
   beforeEach(async () => {
-    dir = `/tmp/ret-ledger-repro-${Math.random().toString(16).slice(2)}`;
+    dir = await mkdtemp(join(tmpdir(), 'ret-ledger-'));
     store = createOxigraphTestAdapter();
     await store.initialize({ backend: 'oxigraph', type: 'embedded', dataDir: dir, port: 0, endpoint: '' });
     const engine = new KnowledgeEngine(store, undefined, GraphRegistry.create([AGENT]));
@@ -127,5 +132,41 @@ describe('retention and the promotion ledger', { timeout: 60_000 }, () => {
     // The ledger episodes themselves were not frozen.
     expect((await em.activePromotedHashes('anna')).has(hashOf('/model a'))).toBe(false);
     expect((await em.activePromotedHashes('anna')).has(hashOf('/model b'))).toBe(true);
+  });
+
+  /** A promoted, then B (A superseded). Optionally a frozen-age sweep AFTER the shift. Then back to A. */
+  async function thereAndBack(sweep: boolean): Promise<void> {
+    await shiftTo('/model a', 0);
+    expect((await job.run(undefined, new Date(T0 + 3 * DAY))).promoted).toBe(1);
+    await shiftTo('/model b', 10);
+    await job.run(undefined, new Date(T0 + 13 * DAY));
+    expect(await prefObjects()).toEqual([objB]);
+    expect((await em.activePromotedHashes('anna')).has(hashOf('/model a'))).toBe(false);
+    expect((await em.activePromotedHashes('anna')).has(hashOf('/model b'))).toBe(true);
+
+    if (sweep) {
+      const report = await em.retentionTick(new Date(T0 + 413 * DAY), { enabled: true });
+      // Positive control: the sweep reduced other episodes.
+      expect(report.deleted + report.frozen).toBeGreaterThan(0);
+      // The ledger must still say: A withdrawn, B active.
+      const active = await em.activePromotedHashes('anna');
+      expect({ a: active.has(hashOf('/model a')), b: active.has(hashOf('/model b')) }).toEqual({ a: false, b: true });
+      expect(await prefObjects()).toEqual([objB]);
+    }
+
+    // Back to A, after the sweep time.
+    await shiftTo('/model a', 420);
+    await job.run(undefined, new Date(T0 + 423 * DAY));
+    expect(await prefObjects()).toEqual([objA]);
+    const after = await em.activePromotedHashes('anna');
+    expect({ a: after.has(hashOf('/model a')), b: after.has(hashOf('/model b')) }).toEqual({ a: true, b: false });
+  }
+
+  it('control: without a sweep, A -> B -> A ends with A alone', async () => {
+    await thereAndBack(false);
+  });
+
+  it('with a frozen-age sweep after the shift to B, the ledger still says A withdrawn, and A -> B -> A ends with A alone', async () => {
+    await thereAndBack(true);
   });
 });
