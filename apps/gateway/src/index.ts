@@ -22,6 +22,7 @@ import { initTriplestore } from './services/triplestore.js';
 import { REASONING_CATCHUP_JOB, REASONING_CATCHUP_DEFAULT, runReasoningCatchupJob } from './services/reasoningCatchup.js';
 import { initToolRegistry } from './services/tools.js';
 import { initChannels } from './services/channels.js';
+import { closeGatewayResources } from './closeResources.js';
 import { initPluginsAndSkills } from './services/plugins.js';
 import type { GatewayContext } from './context.js';
 import { DEFAULT_SYSTEM_PROMPT } from './defaultSystemPrompt.js';
@@ -482,16 +483,9 @@ export async function startGateway(config: OntofeliaConfig): Promise<FastifyInst
 
   // Cleanup hook
   fastify.addHook('onClose', async () => {
-    sessionStore.close();
-    scheduler.stop();
-    try {
-      await triplestore.stop();
-    } catch (e) {
-      logger.warn('Could not stop the triplestore cleanly: ' + (e as Error).message);
-    }
-    if (fusekiWatchdog) fusekiWatchdog.stop();
-    if (fusekiManager) await fusekiManager.stop();
-    await channelRegistry.disconnectAll();
+    await closeGatewayResources({
+      channelRegistry, scheduler, agents: agents.values(), sessionStore, triplestore, fusekiWatchdog, fusekiManager,
+    });
   });
 
   // --- Register Route Modules ---

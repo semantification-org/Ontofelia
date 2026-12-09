@@ -73,7 +73,7 @@ RestartSec=5
 WantedBy=default.target
 ```
 
-`gateway run` keeps the process in the foreground so systemd supervises it directly.
+`gateway run` keeps the process in the foreground so systemd supervises it directly. On SIGTERM or SIGINT it stops the channels and the scheduler, flushes every agent's queued memory writes, then stops the triplestore, bounded to a few seconds so a hung step cannot block the stop.
 
 ```bash
 systemctl --user daemon-reload

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- SIGTERM and SIGINT now flush every agent's queued cognitive writes before the triplestore stops, in `gateway start --foreground`, `gateway restart` and `gateway run` (which had no signal handler at all); the wait stays bounded.
+
 ## [0.1.0] - 2026-11-20
 
 First tagged release since the initial publication. Release binaries of the native reasoner
