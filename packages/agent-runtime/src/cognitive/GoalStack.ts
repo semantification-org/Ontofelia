@@ -222,6 +222,30 @@ function clamp01(n: number): number {
   return Math.max(0, Math.min(1, n));
 }
 
+/**
+ * The triples every goal needs for the goal stack to read it back (the required
+ * patterns of the read query). Every writer of a goal uses this, so a writer
+ * cannot drift from the reader.
+ */
+export function goalCoreLines(
+  uri: string,
+  goalId: string,
+  core: { goalType: string; goalLabel: string; status: GoalStatus; priority: number },
+  ts: string,
+): string[] {
+  const dt = `"${ts}"^^<${XSD}dateTime>`;
+  return [
+    `<${uri}> <${RDF_TYPE}> <${COGT}Goal> .`,
+    `<${uri}> <${COGT}goalId> "${escapeLiteral(goalId)}" .`,
+    `<${uri}> <${COGT}goalType> <${core.goalType}> .`,
+    `<${uri}> <${COGT}goalLabel> "${escapeLiteral(core.goalLabel)}" .`,
+    `<${uri}> <${COGT}goalStatus> "${core.status}" .`,
+    `<${uri}> <${COGT}priority> "${clamp01(core.priority)}"^^<${XSD}decimal> .`,
+    `<${uri}> <${COGT}createdAt> ${dt} .`,
+    `<${uri}> <${COGT}updatedAt> ${dt} .`,
+  ];
+}
+
 function escapeLiteral(s: string): string {
   return s
     .replace(/\\/g, '\\\\')
@@ -394,16 +418,12 @@ export class GoalStack {
     const ts = now.toISOString();
     const dt = (s: string) => `"${s}"^^<${XSD}dateTime>`;
 
-    const lines: string[] = [
-      `<${uri}> <${RDF_TYPE}> <${COGT}Goal> .`,
-      `<${uri}> <${COGT}goalId> "${escapeLiteral(goalId)}" .`,
-      `<${uri}> <${COGT}goalType> <${input.goalType}> .`,
-      `<${uri}> <${COGT}goalLabel> "${escapeLiteral(input.goalLabel)}" .`,
-      `<${uri}> <${COGT}goalStatus> "${status}" .`,
-      `<${uri}> <${COGT}priority> "${priority}"^^<${XSD}decimal> .`,
-      `<${uri}> <${COGT}createdAt> ${dt(ts)} .`,
-      `<${uri}> <${COGT}updatedAt> ${dt(ts)} .`,
-    ];
+    const lines: string[] = goalCoreLines(
+      uri,
+      goalId,
+      { goalType: input.goalType, goalLabel: input.goalLabel, status, priority },
+      ts,
+    );
     if (input.successCriterion)
       lines.push(`<${uri}> <${COGT}successCriterion> "${escapeLiteral(input.successCriterion)}" .`);
     if (input.deadline) lines.push(`<${uri}> <${COGT}dueAt> ${dt(input.deadline.toISOString())} .`);
@@ -922,9 +942,9 @@ export class GoalStack {
                 <${COGT}goalLabel> ?goalLabel ;
                 <${COGT}goalStatus> ?status ;
                 <${COGT}priority>  ?priority ;
-                <${COGT}createdAt> ?createdAt ;
-                <${COGT}updatedAt> ?updatedAt .
+                <${COGT}createdAt> ?createdAt .
           ${constraint}
+          OPTIONAL { ?goal <${COGT}updatedAt>          ?updatedAt . }
           OPTIONAL { ?goal <${COGT}successCriterion>   ?successCriterion . }
           OPTIONAL { ?goal <${COGT}dueAt>              ?deadline . }
           OPTIONAL { ?goal <${COGT}resolvedAt>         ?resolvedAt . }
@@ -960,7 +980,8 @@ export class GoalStack {
         status: r.status.value as GoalStatus,
         priority: Number(r.priority.value),
         createdAt: r.createdAt.value,
-        updatedAt: r.updatedAt.value,
+        // Goals written before the update time was required have none: fall back to creation.
+        updatedAt: (r.updatedAt ?? r.createdAt).value,
         graph,
         tags: tags.get(uri) ?? [],
       };
