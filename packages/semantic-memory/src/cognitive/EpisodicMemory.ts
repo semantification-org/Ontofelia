@@ -69,6 +69,12 @@ export type UserScope = string;
 
 export interface EpisodeInput {
   episodeType: EpisodeType;
+  /**
+   * A pre-reserved IRI (see {@link EpisodicMemory.reserveUri}) for an episode
+   * whose write is deferred but whose IRI is handed out first. Not stored as a
+   * property; it only fixes the subject.
+   */
+  uri?: EpisodeId;
   occurredAt?: Date;
   sessionId?: string;
   cycleId?: string;
@@ -336,6 +342,11 @@ export class EpisodicMemory {
     return GraphUriResolver.getCogEpisodicGraph(this.agentId);
   }
 
+  /** Reserve the IRI of an episode that is appended later (pass it as `EpisodeInput.uri`). */
+  reserveUri(): EpisodeId {
+    return this.newUri();
+  }
+
   private newUri(): string {
     const rand =
       typeof globalThis.crypto?.randomUUID === 'function'
@@ -366,7 +377,7 @@ export class EpisodicMemory {
     tail?: { count: number; latestUri?: string; latestId?: string },
   ): { uri: EpisodeId; episodeId: string; update: string; lines: string[] } {
     const graph = this.graphUri();
-    const uri = this.newUri();
+    const uri = ep.uri ?? this.newUri();
     const occurredAt = (ep.occurredAt ?? new Date()).toISOString();
 
     let seq = 1;

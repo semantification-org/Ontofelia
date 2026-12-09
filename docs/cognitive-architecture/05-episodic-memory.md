@@ -118,7 +118,9 @@ SELECT ?ep ?when ?text ?p ?o WHERE {
 ## 4. The narrative chain
 
 Episodes within a session are chained by `cogt:precededBy`. The chain lets
-the agent reconstruct conversational flow:
+the agent reconstruct conversational flow. It stays one linear chain even when a
+new message arrives while the previous turn's episodes are still queued for
+writing: the new inbound episode is then appended behind that queue.
 
 ```turtle
 cog:ep_001 a cogt:Episode ;

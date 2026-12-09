@@ -672,6 +672,15 @@ export class CycleManager {
     }
   }
 
+  /**
+   * Resolve once the writes queued for `sessionId` so far have settled (never
+   * throws). A deferred inbound episode is stored by then, so a reader that looks
+   * it up in the store (the mandate check) sees it.
+   */
+  async awaitSessionPersist(sessionId: string): Promise<void> {
+    await this.persistTails.get(sessionId)?.catch(() => undefined);
+  }
+
   /** Newest persist timings, oldest first; bounded by {@link PERSIST_SAMPLE_CAP}. */
   private readonly persistLog: PersistSample[] = [];
 
@@ -1172,6 +1181,21 @@ export class CycleManager {
       if (options.episodicEnabled === false) return undefined;
       if (inboundEpisodeUri) return inboundEpisodeUri;
       try {
+        if (this.persistTails.has(sessionId)) {
+          // An earlier turn of this session still has its episodes queued. Writing
+          // now would put this inbound episode ahead of that turn's response and
+          // fork the `precededBy` chain, so hand out the IRI at once and append
+          // behind the queued persist (the reply never waits for it).
+          const memory = new EpisodicMemory(this.triplestore, this.agentId);
+          const uri = memory.reserveUri();
+          const input = this.inboundEpisodeInput(envelope, sessionId, cycleId, startedAt, activeGoalUri, perception);
+          void this.enqueuePersist(sessionId, async () => {
+            await memory.append({ ...input, uri });
+          });
+          inboundEpisodeUri = uri;
+          inboundAbout = perception?.about ?? [];
+          return inboundEpisodeUri;
+        }
         inboundEpisodeUri = await this.appendInboundEpisode(
           envelope,
           sessionId,
