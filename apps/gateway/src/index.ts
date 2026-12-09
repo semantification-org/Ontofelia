@@ -233,7 +233,7 @@ export async function startGateway(config: OntofeliaConfig): Promise<FastifyInst
     },
     // Lazy: the telegram adapter may connect after this point; resolve at send.
     channel: () => channelRegistry.get('telegram') as NotificationChannelPort | undefined,
-    // The cycle switch is the switch for the whole layer: with it off nothing is sent or recorded.
+    // With the cycle off the owner is still notified; only the audit episode (part of the layer) is skipped.
     layerOn: () => defaultAgent.isLayerOn(),
     // Owner-target resolution order: notifications.target ?? telegram.ownerChatId
     // ?? telegram.ownerId ?? the SOLE telegram allowlist entry (only when no

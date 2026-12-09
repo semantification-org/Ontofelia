@@ -380,7 +380,8 @@ message):
   switch for the whole layer: with it off nothing else of the layer writes
   either (initiative cycles, button-choice episodes, the consolidation, retention,
   cleanup and scan jobs and their `/cog` commands, goal migration, the derived
-  self-model, the goal tools and owner notifications). Only the setup graph
+  self-model, the goal tools and the audit episode of an owner notification;
+  `notify_owner` itself keeps delivering). Only the setup graph
   stays writable (`/cog flag`, `/cog cycle`, `/cog defaults`), so the layer can
   be switched back on; the other flags are not changed by `cycle off`.
 - With every flag off the system prompt is byte for byte the legacy prompt (the

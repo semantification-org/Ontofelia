@@ -227,7 +227,7 @@ describe('/cog cycle off switches off the whole layer', { timeout: 60_000 }, () 
     expect(await snapshot()).toBe(before);
   });
 
-  it('cycle off: owner notifications are neither sent nor recorded; with the layer on they are', async () => {
+  it('cycle off: an owner notification is still delivered, but its audit episode is not written', async () => {
     let on = false;
     const sent: string[] = [];
     const svc = new NotificationService({
@@ -237,13 +237,18 @@ describe('/cog cycle off switches off the whole layer', { timeout: 60_000 }, () 
       resolveTarget: () => 'owner-chat',
       layerOn: async () => on,
     });
-    const before = await snapshot();
-    expect(await svc.deliver({ message: 'hello', priority: 'normal' })).toEqual({ sent: false, reason: 'layer-off' });
-    expect(sent).toEqual([]);
-    expect(await snapshot()).toBe(before);
-    on = true;
+    const episodic = async () => {
+      const r = await store.query(`SELECT ?s ?p ?o WHERE { GRAPH ?g { ?s ?p ?o } FILTER(STRSTARTS(STR(?g), "urn:${AGENT}:cog:episodic")) }`);
+      return (r.bindings ?? []).length;
+    };
+    const before = await episodic();
     expect((await svc.deliver({ message: 'hello', priority: 'normal' })).sent).toBe(true);
-    expect(await snapshot()).not.toBe(before);
+    expect(sent).toEqual(['hello']);
+    expect(await episodic()).toBe(before);
+    on = true;
+    expect((await svc.deliver({ message: 'again', priority: 'normal' })).sent).toBe(true);
+    expect(sent).toEqual(['hello', 'again']);
+    expect(await episodic()).toBeGreaterThan(before);
   });
 
   it('cycle off, then cycle on: the other flags are untouched and the initiative cycle writes again', async () => {

@@ -53,7 +53,6 @@ export type NotifyReason =
   | 'quiet-hours'
   | 'no-target'
   | 'send-failed'
-  | 'layer-off'
   | 'error';
 
 export interface NotifyInput {
@@ -112,7 +111,7 @@ export interface NotificationServiceOptions {
    * undefined when no target can be found → no-target suppression.
    */
   resolveTarget: () => string | undefined | Promise<string | undefined>;
-  /** Whether the cognitive layer is on; with it off nothing is sent or recorded. Absent: always on. */
+  /** Whether the cognitive layer is on; with it off the audit episode is not written (delivery is unchanged). Absent: always on. */
   layerOn?: () => Promise<boolean>;
   clock?: Clock;
 }
@@ -191,7 +190,6 @@ export class NotificationService implements NotificationSink {
    * {@link notify} on the sink path.
    */
   async deliver(n: NotifyInput): Promise<NotifyResult> {
-    if (this.layerOn && !(await this.layerOn().catch(() => false))) return { sent: false, reason: 'layer-off' };
     return this.runExclusive(() => this.deliverLocked(n));
   }
 
@@ -405,6 +403,8 @@ export class NotificationService implements NotificationSink {
     now: Date,
   ): Promise<void> {
     try {
+      // The episode is part of the cognitive layer; delivery and the setup-graph counters are not.
+      if (this.layerOn && !(await this.layerOn().catch(() => false))) return;
       const em = new EpisodicMemory(this.triplestore, this.agentId);
       await em.append({
         episodeType: 'notification',
