@@ -1,7 +1,10 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { OxigraphAdapter, GraphRegistry, EpisodicMemory } from '@ontofelia/semantic-memory';
 import type { TriplestoreAdapter } from '@ontofelia/core';
-import { GoalStack } from '../cognitive/GoalStack.js';
+import { GoalStack, type Goal } from '../cognitive/GoalStack.js';
 import { CognitiveConfig } from '../cognitive/CognitiveConfig.js';
 import { updateGoalStep } from '../cognitive/updateGoalStep.js';
 import {
@@ -11,22 +14,27 @@ import {
   type InitiativeSessionPort,
 } from '../cognitive/InitiativeService.js';
 
-// Reproduction of a reported defect: a goal that becomes blocked during its
-// initiative run (or whose wake fires while it is blocked) loses its wake job,
-// and setting it back to active does not register a new one. The correct
-// behaviour is that an active goal with a future wake time has a wake job.
+// Regression guard: a goal that becomes blocked during its initiative run (or
+// whose wake fires while it is blocked) loses its wake job. Setting it back to
+// active must register a new one, exactly once, and only for a goal that has a
+// valid mandate and a wake. The `step` helper passes the same wake registration
+// the gateway wires into `updateGoalStep` (`InitiativeService.registerGoalWake`).
 
 const AGENT = 'ontofelia';
 const SCOPE = 'initiative';
 const COGT = 'urn:shared:ontology#cog/';
 const NOW = new Date('2026-06-01T12:00:00.000Z');
 
+const tmpDirs: string[] = [];
+
 async function makeStore(): Promise<TriplestoreAdapter> {
+  const dir = await mkdtemp(join(tmpdir(), 'wake-unblock-'));
+  tmpDirs.push(dir);
   const store = new OxigraphAdapter();
   await store.initialize({
     backend: 'oxigraph',
     type: 'embedded',
-    dataDir: `/tmp/repro-b3-${process.pid}-${Math.random().toString(16).slice(2)}`,
+    dataDir: dir,
     port: 0,
     endpoint: '',
   });
@@ -72,11 +80,15 @@ describe('wake job of a goal that was blocked and is active again', () => {
 
   const jobsOf = (goalUri: string) =>
     scheduler.jobs.filter((j) => j.name === `${INITIATIVE_JOB_PREFIX}${goalUri}` && j.status === 'pending');
+  let registerWake: ((g: Goal) => Promise<void>) | undefined;
   const step = (goal: string, over: { status: string; blockedReason?: string }) =>
     updateGoalStep(
-      { goalStack: new GoalStack(store, registry, AGENT, SCOPE), now: NOW },
+      { goalStack: new GoalStack(store, registry, AGENT, SCOPE), now: NOW, registerWake },
       { sessionId: SCOPE, goal, ...over },
     );
+  afterEach(async () => {
+    await Promise.all(tmpDirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+  });
 
   beforeEach(async () => {
     store = await makeStore();
@@ -93,6 +105,7 @@ describe('wake job of a goal that was blocked and is active again', () => {
       occurredAt: new Date('2026-05-01T00:00:00.000Z'),
     });
     onDispatch = async () => {};
+    registerWake = undefined;
     svc = new InitiativeService({
       triplestore: store,
       registry,
@@ -103,6 +116,7 @@ describe('wake job of a goal that was blocked and is active again', () => {
       session: new FakeSessionPort(),
       clock: () => new Date(NOW),
     });
+    registerWake = (g) => svc.registerGoalWake(g);
     // A recurring goal whose wake is due now; running it rolls the wake 2 h ahead.
     currentGoal = await gs.push({
       goalType: `${COGT}AnswerQuestion`,
@@ -121,7 +135,7 @@ describe('wake job of a goal that was blocked and is active again', () => {
     expect(jobsOf(currentGoal)).toHaveLength(1);
   });
 
-  it.fails('(a) blocked during its run, then active again: the goal with a future wake time has a wake job', async () => {
+  it('(a) blocked during its run, then active again: the goal with a future wake time has a wake job', async () => {
     onDispatch = async (uri) => {
       const res = await step(uri, { status: 'blocked', blockedReason: 'waiting for access' });
       expect(res.ok).toBe(true);
@@ -136,7 +150,7 @@ describe('wake job of a goal that was blocked and is active again', () => {
     expect(jobsOf(currentGoal), 'pending wake jobs for the active goal').toHaveLength(1);
   });
 
-  it.fails('(b) its wake fires while it is blocked, then active again: the goal with a future wake time has a wake job', async () => {
+  it('(b) its wake fires while it is blocked, then active again: the goal with a future wake time has a wake job', async () => {
     // A job exists for the goal; the goal is blocked; the job fires (the scheduler drops it).
     await svc.registerGoalWake((await gs.get(currentGoal))!);
     expect(jobsOf(currentGoal)).toHaveLength(1);
@@ -149,5 +163,58 @@ describe('wake job of a goal that was blocked and is active again', () => {
     expect(goal.status).toBe('active');
     expect(goal.wakeAt, 'wakeAt is still set').toBeDefined();
     expect(jobsOf(currentGoal), 'pending wake jobs for the active goal').toHaveLength(1);
+  });
+  it('reactivating twice leaves exactly one pending job', async () => {
+    await svc.registerGoalWake((await gs.get(currentGoal))!);
+    for (let i = 0; i < 2; i++) {
+      expect((await step(currentGoal, { status: 'blocked', blockedReason: 'waiting' })).ok).toBe(true);
+      expect((await step(currentGoal, { status: 'active' })).ok).toBe(true);
+    }
+    expect(jobsOf(currentGoal)).toHaveLength(1);
+  });
+
+  it('a goal without a wake gets no job on reactivation', async () => {
+    const goal = (await gs.get(currentGoal))!;
+    const bare = await gs.push({
+      goalType: `${COGT}AnswerQuestion`,
+      goalLabel: 'no wake',
+      priority: 0.5,
+      mandatedBy: goal.mandatedBy,
+    });
+    expect((await step(bare, { status: 'blocked', blockedReason: 'waiting' })).ok).toBe(true);
+    expect((await step(bare, { status: 'active' })).ok).toBe(true);
+    expect(jobsOf(bare)).toHaveLength(0);
+  });
+
+  it('a goal without a mandate gets no job on reactivation', async () => {
+    const bare = await gs.push({
+      goalType: `${COGT}AnswerQuestion`,
+      goalLabel: 'no mandate',
+      priority: 0.5,
+      wakeAt: new Date('2026-06-02T00:00:00.000Z'),
+    });
+    expect((await step(bare, { status: 'blocked', blockedReason: 'waiting' })).ok).toBe(true);
+    expect((await step(bare, { status: 'active' })).ok).toBe(true);
+    expect(jobsOf(bare)).toHaveLength(0);
+  });
+
+  it('a registration that throws still returns ok for the status change', async () => {
+    registerWake = async () => {
+      throw new Error('scheduler down');
+    };
+    expect((await step(currentGoal, { status: 'blocked', blockedReason: 'waiting' })).ok).toBe(true);
+    const res = await step(currentGoal, { status: 'active' });
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.warning).toContain('scheduler down');
+    expect((await gs.get(currentGoal))!.status).toBe('active');
+  });
+
+  it('a goal that was never blocked is not re-registered by an active status write', async () => {
+    registerWake = async () => {
+      throw new Error('must not be called');
+    };
+    const res = await step(currentGoal, { status: 'active' });
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.warning).toBeUndefined();
   });
 });

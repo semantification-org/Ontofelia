@@ -334,7 +334,7 @@ export async function startGateway(config: OntofeliaConfig): Promise<FastifyInst
   // update_goal_step records progress on a goal; an unattended initiative cycle
   // may touch only the goal it was woken for (docs/initiative-architecture.md §9).
   toolRegistry.register(new UpdateGoalStepTool({
-    update: async (req) => agents.get(req.agentId)?.updateGoalStep(req),
+    update: async (req) => agents.get(req.agentId)?.updateGoalStep(req, (goal) => initiativeService.registerGoalWake(goal)),
   }));
 
   // The self-model was derived at initialize(), before the tools above existed:

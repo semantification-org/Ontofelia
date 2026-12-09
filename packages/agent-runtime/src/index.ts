@@ -1932,10 +1932,13 @@ Users can use these commands:
    * tool's port; docs/initiative-architecture.md §9). Undefined when no
    * knowledge engine is configured.
    */
-  async updateGoalStep(req: UpdateGoalStepRequest): Promise<UpdateGoalStepResult | undefined> {
+  async updateGoalStep(
+    req: UpdateGoalStepRequest,
+    registerWake?: (goal: Goal) => Promise<void>,
+  ): Promise<UpdateGoalStepResult | undefined> {
     const goalStack = this.goalStackFor(req.sessionId);
     if (!goalStack) return undefined;
-    return updateGoalStep({ goalStack }, req);
+    return updateGoalStep({ goalStack, registerWake }, req);
   }
 
   /**
