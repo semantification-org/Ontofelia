@@ -111,6 +111,8 @@ export interface NotificationServiceOptions {
    * undefined when no target can be found → no-target suppression.
    */
   resolveTarget: () => string | undefined | Promise<string | undefined>;
+  /** Whether the cognitive layer is on; with it off the audit episode is not written (delivery is unchanged). Absent: always on. */
+  layerOn?: () => Promise<boolean>;
   clock?: Clock;
 }
 
@@ -129,6 +131,7 @@ export class NotificationService implements NotificationSink {
   private readonly channelRef: NotificationServiceOptions['channel'];
   private readonly resolveTarget: NotificationServiceOptions['resolveTarget'];
   private readonly clock: Clock;
+  private readonly layerOn?: () => Promise<boolean>;
   private readonly logger = createLogger('notify');
   /**
    * Per-service serialization chain (design M3), mirroring InitiativeService's
@@ -148,6 +151,7 @@ export class NotificationService implements NotificationSink {
     this.policy = opts.policy;
     this.channelRef = opts.channel;
     this.resolveTarget = opts.resolveTarget;
+    this.layerOn = opts.layerOn;
     this.clock = opts.clock ?? (() => new Date());
   }
 
@@ -399,6 +403,8 @@ export class NotificationService implements NotificationSink {
     now: Date,
   ): Promise<void> {
     try {
+      // The episode is part of the cognitive layer; delivery and the setup-graph counters are not.
+      if (this.layerOn && !(await this.layerOn().catch(() => false))) return;
       const em = new EpisodicMemory(this.triplestore, this.agentId);
       await em.append({
         episodeType: 'notification',

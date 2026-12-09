@@ -190,7 +190,7 @@ curl -s -H "Authorization: Bearer $(ontofelia auth token)" \
 ```
 
 Expected: `Initiative disabled (flagInitiative = false).` and `Cycle manager disabled
-(flagCycleManager = false).` From now on any wake is a silent no-op. Optionally
+(flagCycleManager = false).` From now on any wake is a silent no-op, and nothing else of the cognitive layer writes either. Optionally
 `/cog debug off`.
 
 ## Limits that apply during the demo

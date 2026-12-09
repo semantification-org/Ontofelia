@@ -272,8 +272,12 @@ export class InitiativeService {
   }
 
   private async onWakeLocked(goalUri: string): Promise<WakeOutcome> {
-    // 1. Kill switch. Off = silent no-op (design §5, flag default OFF).
-    if (!(await this.cognitiveConfig.isInitiativeEnabled())) {
+    // 1. Kill switches. Off = silent no-op (design §5, flag default OFF). The
+    // cycle switch comes first: with the layer off, nothing is read or written.
+    if (
+      !(await this.cognitiveConfig.isCycleManagerEnabled().catch(() => false)) ||
+      !(await this.cognitiveConfig.isInitiativeEnabled())
+    ) {
       this.logger.debug({ goal: goalUri }, 'initiative disabled; wake ignored');
       return { ran: false, reason: 'flag-off' };
     }

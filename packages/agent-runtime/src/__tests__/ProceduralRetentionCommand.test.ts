@@ -71,6 +71,8 @@ describe('/cog cleanup: 90-day procedural trace retention', () => {
       new SkillExecutor(new SkillRegistry()), new PluginRegistry(), undefined, ke, undefined,
     );
     cfg = new CognitiveConfig(store, AGENT);
+    // The layer is on: its jobs and the initiative dispatcher do nothing with the cycle off.
+    await cfg.setCycleManagerEnabled(true);
     pm = new ProceduralMemory(store, AGENT);
     const at = (days: number) => new Date(NOW.getTime() - days * DAY);
     for (const d of [120, 100, 10, 1]) {

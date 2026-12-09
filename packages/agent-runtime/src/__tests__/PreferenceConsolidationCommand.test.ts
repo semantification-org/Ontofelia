@@ -77,6 +77,8 @@ describe('preference consolidation through the runtime', { timeout: 60_000 }, ()
       new SkillExecutor(new SkillRegistry()), new PluginRegistry(), undefined, ke, undefined,
     );
     cfg = new CognitiveConfig(store, AGENT);
+    // The layer is on: its jobs and the initiative dispatcher do nothing with the cycle off.
+    await cfg.setCycleManagerEnabled(true);
     em = new EpisodicMemory(store, AGENT);
   });
 

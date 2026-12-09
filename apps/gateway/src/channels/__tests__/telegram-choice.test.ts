@@ -64,6 +64,8 @@ describe('telegram choice capture', { timeout: 60_000 }, () => {
       new SkillExecutor(new SkillRegistry()), new PluginRegistry(), undefined, ke, undefined,
     );
     cfg = new CognitiveConfig(store, AGENT);
+    // The layer is on: the capture writes nothing with the cycle off.
+    await cfg.setCycleManagerEnabled(true);
     em = new EpisodicMemory(store, AGENT);
   });
 
