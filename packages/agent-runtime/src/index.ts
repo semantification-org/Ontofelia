@@ -1916,6 +1916,8 @@ Users can use these commands:
           'the setup flag cog.flagEpisodicMemory is on (owner: /cog flag episodicmemory on). Nothing was changed.',
       };
     }
+    // The owner's message may still be queued behind an earlier turn's writes.
+    await this.cycleManager?.awaitSessionPersist(req.sessionId);
     return armGoal(
       {
         goalStack,

@@ -1,7 +1,12 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterAll } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { OxigraphAdapter, GraphRegistry, GraphUriResolver } from '@ontofelia/semantic-memory';
 import type { TriplestoreAdapter, MessageEnvelope } from '@ontofelia/core';
 import { CycleManager } from '../cognitive/CycleManager.js';
+import { GoalStack } from '../cognitive/GoalStack.js';
+import { armGoal } from '../cognitive/armGoal.js';
 
 // Persistence runs off the reply path: queued per session, in order, with errors
 // routed to onError. These tests drive the queue through a store wrapper whose
@@ -10,12 +15,19 @@ import { CycleManager } from '../cognitive/CycleManager.js';
 const AGENT = 'ontofelia';
 const COGT = 'urn:shared:ontology#cog/';
 
+const dirs: string[] = [];
+afterAll(async () => {
+  for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true });
+});
+
 async function makeStore(): Promise<TriplestoreAdapter> {
   const store = new OxigraphAdapter();
+  const dataDir = await mkdtemp(join(tmpdir(), 'cmq-test-'));
+  dirs.push(dataDir);
   await store.initialize({
     backend: 'oxigraph',
     type: 'embedded',
-    dataDir: `/tmp/cmq-test-${Math.random().toString(16).slice(2)}`,
+    dataDir,
     port: 0,
     endpoint: '',
   });
@@ -153,6 +165,38 @@ describe('CycleManager persistence queue', () => {
     expect(one.prev).toBeUndefined();
     expect(two.prev).toBeDefined();
     expect((eps.bindings ?? []).filter((b) => !b.prev)).toHaveLength(1);
+  });
+
+  it('an owner arm-goal call in a turn queued behind an earlier persist finds its mandate episode', async () => {
+    const S = 'q6';
+    const core = async (_t: unknown, _p: unknown, recordInbound: (s: string) => Promise<string | undefined>): Promise<{ text: string; sessionId: string }> => {
+      await recordInbound(S);
+      return { text: 'ok', sessionId: S };
+    };
+    const owner = (text: string): MessageEnvelope => ({ ...envelope(text), chatType: 'dm' });
+    await cm.runCycle(owner('first'), core as never, (r: { sessionId: string }) => r.sessionId);
+    // Turn A's persist is held back; turn B arms a goal with its own inbound episode.
+    let armed: Awaited<ReturnType<typeof armGoal>> | undefined;
+    await cm.runCycle(
+      owner('arm something'),
+      (async (_t: unknown, _p: unknown, recordInbound: (s: string) => Promise<string | undefined>) => {
+        const mandate = (await recordInbound(S))!;
+        // Let the held write go once this call has had its chance to look at the store.
+        setImmediate(release);
+        const gs = new GoalStack(raw, registry, AGENT, S);
+        // The gateway waits for the session's queued writes before the mandate check.
+        await (cm as unknown as { awaitSessionPersist?: (s: string) => Promise<void> }).awaitSessionPersist?.(S);
+        armed = await armGoal(
+          { goalStack: gs, registerWake: async () => {}, initiativeEnabled: async () => false },
+          { sessionId: S, mandateEpisodeUri: mandate, newGoal: 'Check later', wakeIn: 'PT2H' },
+        );
+        return { text: 'ok', sessionId: S };
+      }) as never,
+      (r: { sessionId: string }) => r.sessionId,
+    );
+    await cm.flushPending();
+    expect(armed?.ok, armed?.ok === false ? armed.message : 'no result').toBe(true);
+    expect(errors).toEqual([]);
   });
 
   it('routes a persist error to onError, keeps the reply, and keeps the queue going', async () => {

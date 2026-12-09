@@ -672,6 +672,15 @@ export class CycleManager {
     }
   }
 
+  /**
+   * Resolve once the writes queued for `sessionId` so far have settled (never
+   * throws). A deferred inbound episode is stored by then, so a reader that looks
+   * it up in the store (the mandate check) sees it.
+   */
+  async awaitSessionPersist(sessionId: string): Promise<void> {
+    await this.persistTails.get(sessionId)?.catch(() => undefined);
+  }
+
   /** Newest persist timings, oldest first; bounded by {@link PERSIST_SAMPLE_CAP}. */
   private readonly persistLog: PersistSample[] = [];
 
