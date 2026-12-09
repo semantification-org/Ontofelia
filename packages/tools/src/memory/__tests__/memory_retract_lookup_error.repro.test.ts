@@ -1,23 +1,15 @@
 /**
- * Repro: a failing cascade lookup in `memory_retract` is reported as success.
+ * Regression guard: a failing lookup of the consolidated copy in `memory_retract`
+ * must not be reported as a plain success.
  *
- * Before deleting, the tool asks the triple store whether the sender's own
- * user graph holds a consolidated copy of the fact (an ASK query). That lookup
- * sits inside a blanket `catch`, so a store ERROR is treated like "no copy
- * exists": the cascade (deleting the copy and rebuilding the user graph) is
- * skipped and the tool still answers `success: true` with the plain
- * "Hard-deleted ... and its provenance" text, without saying that part of the
- * clean-up did not run.
+ * Before deleting, the tool asks the triple store whether the sender's own user
+ * graph holds a consolidated copy of the fact (an ASK query). A store ERROR in
+ * that lookup is not the same as "no copy exists": the base delete still runs,
+ * but the cascade (deleting the copy and rebuilding the user graph) cannot, so
+ * the result must say that the copy could not be checked and that retracting
+ * again retries it. `ask -> false` keeps the plain success text.
  *
- * Correct behaviour asserted here: when the lookup fails, the result is either
- * a failed result (`success: false`) or a success whose text says the cascade
- * did not run. `ToolResult` has no "incomplete" flag, so a flagged success can
- * only say so in `output` or `error`; the test accepts both forms.
- *
- * Marked `it.fails` while the defect is there. The control (plain `it`) uses
- * `ask -> true` and shows that the copy deletion and the user-graph rebuild do
- * run, so the harness would notice the cascade. Only the triple store is
- * replaced by a recording stub, as the finding did.
+ * Only the triple store is replaced by a recording stub.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import type { TriplestoreAdapter } from '@ontofelia/core';
@@ -67,7 +59,7 @@ describe('memory_retract cascade lookup', () => {
     expect(rebuild.mock.calls.map(c => c[1])).toContain(USER_GRAPH);
   });
 
-  it.fails('does not report a plain success when the lookup of the copy failed', async () => {
+  it('does not report a plain success when the lookup of the copy failed', async () => {
     const rebuild = spyRebuild();
     const { store, updates } = stubStore(async () => { throw new Error('store unavailable'); });
     const res = await new MemoryRetractTool(store).execute(INPUT, ctx);
@@ -77,5 +69,16 @@ describe('memory_retract cascade lookup', () => {
     expect(rebuild.mock.calls.map(c => c[1])).not.toContain(USER_GRAPH);
     const text = `${JSON.stringify(res.output)} ${res.error ?? ''}`;
     expect(!res.success || /cascade|incomplete|consolidated copy|could not|not checked|not run/i.test(text)).toBe(true);
+  });
+
+  it('ask -> false gives the plain success text and no user-graph update', async () => {
+    const rebuild = spyRebuild();
+    const { store, updates } = stubStore(async () => false);
+    const res = await new MemoryRetractTool(store).execute(INPUT, ctx);
+    expect(res.success).toBe(true);
+    expect(String(res.output)).not.toMatch(/could not be checked|retract again/i);
+    expect(res.auditEntry.output).toBe('Fact and provenance hard-deleted');
+    expect(updates.some(u => u.includes(`GRAPH <${USER_GRAPH}>`))).toBe(false);
+    expect(rebuild.mock.calls.map(c => c[1])).not.toContain(USER_GRAPH);
   });
 });
