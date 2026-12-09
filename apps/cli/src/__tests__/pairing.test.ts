@@ -73,18 +73,18 @@ describe('pairing approve', () => {
   // The "owner set" note is true exactly when the resolver is not in legacy
   // mode: a blank id is unset, so approved users are the owner; a valid or a
   // malformed id means approved users get their own identity.
-  const ownerCases: Array<{ label: string; value: unknown; expected: boolean; fixed: boolean }> = [
-    { label: 'undefined', value: undefined, expected: false, fixed: true },
-    { label: 'null', value: null, expected: false, fixed: true },
-    { label: 'empty string', value: '', expected: false, fixed: true },
-    { label: 'spaces', value: '  ', expected: false, fixed: false },
-    { label: 'tab and newline', value: '\t\n', expected: false, fixed: false },
-    { label: 'malformed string', value: 'abc', expected: true, fixed: true },
-    { label: 'valid number', value: 123456789, expected: true, fixed: true },
-    { label: 'valid digit string', value: '123456789', expected: true, fixed: true },
+  const ownerCases: Array<{ label: string; value: unknown; expected: boolean }> = [
+    { label: 'undefined', value: undefined, expected: false },
+    { label: 'null', value: null, expected: false },
+    { label: 'empty string', value: '', expected: false },
+    { label: 'spaces', value: '  ', expected: false },
+    { label: 'tab and newline', value: '\t\n', expected: false },
+    { label: 'malformed string', value: 'abc', expected: true },
+    { label: 'valid number', value: 123456789, expected: true },
+    { label: 'valid digit string', value: '123456789', expected: true },
   ];
   for (const c of ownerCases) {
-    (c.fixed ? it : it.fails)(`telegramOwnerConfigured agrees with the owner id classes: ${c.label}`, () => {
+    it(`telegramOwnerConfigured agrees with the owner id classes: ${c.label}`, () => {
       const config = { channels: { telegram: { ownerId: c.value as string } } };
       expect(telegramOwnerConfigured(config)).toBe(c.expected);
     });

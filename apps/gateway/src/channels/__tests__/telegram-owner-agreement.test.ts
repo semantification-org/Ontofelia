@@ -6,15 +6,15 @@ import { telegramOwnerWarning } from '../telegram.js';
 // The sender resolver and the start-up warning must agree on what "owner id
 // not set" means: the legacy warning is shown exactly when the resolver runs
 // in legacy mode (every approved sender is the owner).
-const cases: Array<{ label: string; value: unknown; legacy: boolean; fixed: boolean }> = [
-  { label: 'undefined', value: undefined, legacy: true, fixed: true },
-  { label: 'null', value: null, legacy: true, fixed: false },
-  { label: 'empty string', value: '', legacy: true, fixed: false },
-  { label: 'spaces', value: '  ', legacy: true, fixed: false },
-  { label: 'tab and newline', value: '\t\n', legacy: true, fixed: false },
-  { label: 'malformed string', value: 'abc', legacy: false, fixed: true },
-  { label: 'valid number', value: 123456789, legacy: false, fixed: true },
-  { label: 'valid digit string', value: '123456789', legacy: false, fixed: true },
+const cases: Array<{ label: string; value: unknown; legacy: boolean }> = [
+  { label: 'undefined', value: undefined, legacy: true },
+  { label: 'null', value: null, legacy: true },
+  { label: 'empty string', value: '', legacy: true },
+  { label: 'spaces', value: '  ', legacy: true },
+  { label: 'tab and newline', value: '\t\n', legacy: true },
+  { label: 'malformed string', value: 'abc', legacy: false },
+  { label: 'valid number', value: 123456789, legacy: false },
+  { label: 'valid digit string', value: '123456789', legacy: false },
 ];
 
 describe('the resolver and the start-up warning agree on an unset owner id', () => {
@@ -27,7 +27,7 @@ describe('the resolver and the start-up warning agree on an unset owner id', () 
       expect(inLegacyMode).toBe(c.legacy);
       expect(telegramOwnerWarning(config) !== undefined).toBe(inLegacyMode);
     };
-    (c.fixed ? it : it.fails)(`${c.label}: warning present exactly in legacy mode`, run);
+    it(`${c.label}: warning present exactly in legacy mode`, run);
   }
 
   it('a malformed id does not get the legacy warning text', () => {
