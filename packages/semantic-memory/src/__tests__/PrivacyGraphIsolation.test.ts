@@ -74,7 +74,7 @@ async function makeOxigraphStore(): Promise<TriplestoreAdapter> {
   await store.initialize({
     backend: 'oxigraph',
     type: 'embedded',
-    dataDir: `/tmp/privacy-iso-${Math.random().toString(16).slice(2)}`,
+    dataDir: join(tmpdir(), `privacy-iso-${Math.random().toString(16).slice(2)}`),
     port: 0,
     endpoint: '',
   });

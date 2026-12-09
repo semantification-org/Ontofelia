@@ -35,7 +35,7 @@ async function makeStore(): Promise<TriplestoreAdapter> {
   const store = createOxigraphTestAdapter();
   await store.initialize({
     backend: 'oxigraph', type: 'embedded',
-    dataDir: `/tmp/self-derived-${process.pid}-${Math.random().toString(16).slice(2)}`, port: 0, endpoint: '',
+    dataDir: path.join(os.tmpdir(), `self-derived-${process.pid}-${Math.random().toString(16).slice(2)}`), port: 0, endpoint: '',
   });
   return store;
 }

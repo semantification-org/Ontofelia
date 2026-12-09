@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { tmpdir } from 'node:os';
 import { rm, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +44,7 @@ describe('preference consolidation', { timeout: 60_000 }, () => {
   let n = 0;
 
   beforeEach(async () => {
-    dir = `/tmp/pref-consol-test-${Math.random().toString(16).slice(2)}`;
+    dir = join(tmpdir(), `pref-consol-test-${Math.random().toString(16).slice(2)}`);
     store = createOxigraphTestAdapter();
     await store.initialize({ backend: 'oxigraph', type: 'embedded', dataDir: dir, port: 0, endpoint: '' });
     engine = new KnowledgeEngine(store, undefined, GraphRegistry.create([AGENT]));
