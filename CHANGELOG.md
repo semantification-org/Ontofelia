@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-10
+
+First tagged release since the initial publication. Release binaries of the native reasoner
+addon are now built and published by CI, so installing from a release no longer needs a local
+Rust toolchain.
+
+### Changed
+- **Behaviour change: webhooks no longer get host tools by default.** A webhook turn now gets no host tool (`exec`, `fs_*`, `cron_manage`, `hostOnly` tools), not even with approval and not through the allow-list, exactly like a non-owner person in a chat: webhook text often comes from third parties and the answer goes back to the caller. An existing webhook that reads files or runs commands must be recreated or edited in `scheduler/webhooks.json` with `"allowHostTools": true`; new webhooks accept the field via `POST /api/webhooks` and `ontofelia webhooks create` (default off, must be a boolean). The flag is read only from the stored webhook definition, never from the request; anything but a literal `true` is off. Paired devices (nodes) are unchanged. See `docs/tools-and-security.md`, section "Who gets host tools".
+- **Cognitive layer on by default for new installs.** A new install (self graph seeded in that boot, nothing else of the agent in the store) starts with every cognitive flag on except `flagRetention`, `flagInitiative` and `flagPreferenceConsolidation`. Upgrading changes nothing: an existing install keeps its flags and opts in with the owner command `/cog defaults apply` (`/cog defaults` shows the difference first). Rollback: `/cog flag <name> off` or `/cog cycle off`; nothing is deleted by turning it off. See `docs/cognitive-architecture/09-integration-and-migration.md` section 7.
+- Fresh installs get always-on supervision again (cron watchdog plus `@reboot`); the watchdog prefers the systemd user unit and never restarts a gateway owned by another user.
+- Documentation correctness pass: `cli.md`, `api.md` and `configuration.md` now match the code; the broken Docker deployment instructions were replaced by a pointer to the native install; an Updating section was added to the deployment guide.
+- `ontofelia rebuild` runs `pnpm install --frozen-lockfile` first when dependencies changed, and stops without building or restarting if that install fails.
+- Removed config keys and CLI flags that had no effect (`messages.*`, `routing.*`, `commands.*`, `session.scope`, `security.requireGuardian`, `onboard --install-daemon`, `gateway start --verbose`, `status --usage`). Existing config files that still contain the keys keep loading.
+- Debug output on stdout (agent debug events, raw inbound Telegram updates) is now opt-in with `ONTOFELIA_AGENT_DEBUG=1`.
+- The config writer keeps the file mode, symbolic links and the quote style of the existing file.
+- `storeFact` persists the Oxigraph store once per fact instead of up to five times.
+- All workspace packages carry one version; `@ontofelia/reasoner` moved from `1.0.0` to `0.1.0`. It is not published to a registry and is only consumed inside this workspace.
+- The README now states that the evaluation pilot gave Ontofelia pre-parsed facts, so the LLM parser was not in the measured path.
+
 ### Fixed
 - With the default (non-awaited) persist, a message arriving while the previous turn's episodes were still queued forked the episode `precededBy` chain; the inbound episode is now appended behind the queued writes, so a session keeps one linear chain.
 - A closing cue ("passt", "stop") now closes the goal the previous turn worked on, not the newest goal when the previous turn continued an older one; after a restart it still closes the newest open goal.
@@ -30,27 +49,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With the reasoning gate set, a superseding write (a new value for a functional property) now consults the gate before it runs the reasoner instead of always waiting for a reasoner run; the derivations of the old value may then remain until the next catch-up, which rebuilds the inferred graphs. See `docs/reasoning-gate.md`.
 - New config and auth token files are created with mode 0600 regardless of the umask, and `saveConfig` writes atomically (temporary file, fsync, rename) like single-field updates; an existing config keeps its mode, and an older, more permissive `auth.json` is narrowed to 0600 on its next write.
 - **A malformed `channels.telegram.ownerId` no longer makes every approved Telegram user the owner.** A configured but malformed owner id now fails closed: approved senders get their own identity without owner rights, proactive owner notifications find no target, and the gateway warns once. An unset owner id (missing, null or blank) still means legacy mode.
-
-## [0.1.0] - 2026-11-20
-
-First tagged release since the initial publication. Release binaries of the native reasoner
-addon are now built and published by CI, so installing from a release no longer needs a local
-Rust toolchain.
-
-### Changed
-- **Behaviour change: webhooks no longer get host tools by default.** A webhook turn now gets no host tool (`exec`, `fs_*`, `cron_manage`, `hostOnly` tools), not even with approval and not through the allow-list, exactly like a non-owner person in a chat: webhook text often comes from third parties and the answer goes back to the caller. An existing webhook that reads files or runs commands must be recreated or edited in `scheduler/webhooks.json` with `"allowHostTools": true`; new webhooks accept the field via `POST /api/webhooks` and `ontofelia webhooks create` (default off, must be a boolean). The flag is read only from the stored webhook definition, never from the request; anything but a literal `true` is off. Paired devices (nodes) are unchanged. See `docs/tools-and-security.md`, section "Who gets host tools".
-- **Cognitive layer on by default for new installs.** A new install (self graph seeded in that boot, nothing else of the agent in the store) starts with every cognitive flag on except `flagRetention`, `flagInitiative` and `flagPreferenceConsolidation`. Upgrading changes nothing: an existing install keeps its flags and opts in with the owner command `/cog defaults apply` (`/cog defaults` shows the difference first). Rollback: `/cog flag <name> off` or `/cog cycle off`; nothing is deleted by turning it off. See `docs/cognitive-architecture/09-integration-and-migration.md` section 7.
-- Fresh installs get always-on supervision again (cron watchdog plus `@reboot`); the watchdog prefers the systemd user unit and never restarts a gateway owned by another user.
-- Documentation correctness pass: `cli.md`, `api.md` and `configuration.md` now match the code; the broken Docker deployment instructions were replaced by a pointer to the native install; an Updating section was added to the deployment guide.
-- `ontofelia rebuild` runs `pnpm install --frozen-lockfile` first when dependencies changed, and stops without building or restarting if that install fails.
-- Removed config keys and CLI flags that had no effect (`messages.*`, `routing.*`, `commands.*`, `session.scope`, `security.requireGuardian`, `onboard --install-daemon`, `gateway start --verbose`, `status --usage`). Existing config files that still contain the keys keep loading.
-- Debug output on stdout (agent debug events, raw inbound Telegram updates) is now opt-in with `ONTOFELIA_AGENT_DEBUG=1`.
-- The config writer keeps the file mode, symbolic links and the quote style of the existing file.
-- `storeFact` persists the Oxigraph store once per fact instead of up to five times.
-- All workspace packages carry one version; `@ontofelia/reasoner` moved from `1.0.0` to `0.1.0`. It is not published to a registry and is only consumed inside this workspace.
-- The README now states that the evaluation pilot gave Ontofelia pre-parsed facts, so the LLM parser was not in the measured path.
-
-### Fixed
 - **An approved ontology proposal now takes effect.** Approving a proposal, rolling back and starting the gateway load the active ontology version into the graph `urn:<agent>:ontology`; before, the version only existed as a file and no reader saw it, so a declared `owl:FunctionalProperty` never changed belief revision. The functional-property check, the label lookup, the parser context, conflict detection and `ontology_inspect` read the graph. See `docs/knowledge-graph-concept.md`.
 - `ontology_propose` with `autoApprove` no longer approves for every caller: it takes the verified owner in a live conversation; for anyone else the proposal stays pending and the tool result says so.
 - The Oxigraph adapter's `deleteGraph` no longer fails for a graph that does not exist.
