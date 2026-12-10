@@ -82,7 +82,7 @@ describe('duplicate check after a label match', () => {
     expect(again.reassertedClaimUri).toBe(first.claimUri);
   });
 
-  it.fails('an object found by its label is detected as a duplicate and re-asserted', async () => {
+  it('an object found by its label is detected as a duplicate and re-asserted', async () => {
     const first = await engine.storeFact(objectByLabel(), ctx('s1'));
     expect(first.objectUri).toBe(ACME);
     const again = await engine.storeFact(objectByLabel(), ctx('s2'));
@@ -91,7 +91,7 @@ describe('duplicate check after a label match', () => {
     expect(await count(`?s <urn:ontofelia:core#worksAt> <${ACME}>`)).toBe(1);
   });
 
-  it.fails('a non-user subject found by its label is detected as a duplicate and re-asserted', async () => {
+  it('a non-user subject found by its label is detected as a duplicate and re-asserted', async () => {
     const first = await engine.storeFact(subjectByLabel(), ctx('s1'));
     expect(first.subjectUri).toBe(ACME);
     const again = await engine.storeFact(subjectByLabel(), ctx('s2'));
@@ -100,7 +100,7 @@ describe('duplicate check after a label match', () => {
     expect(await count(`<${ACME}> <urn:ontofelia:core#locatedIn> ?o`)).toBe(1);
   });
 
-  it.fails('previewFacts reports a label-resolved fact as a duplicate once stored', async () => {
+  it('previewFacts reports a label-resolved fact as a duplicate once stored', async () => {
     await engine.storeFact(objectByLabel(), ctx('s1'));
     const [p] = await engine.previewFacts([objectByLabel()], ctx('s2'));
     expect(p!.duplicate).toBe(true);
