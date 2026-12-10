@@ -100,6 +100,16 @@ transitive or inverse closure) can therefore answer with less than the full
 closure until the next catch-up finishes, by default within about five minutes.
 Asserted facts are never affected: they are always stored and read at once.
 
+A correction is the one case where the inferred graphs can hold **too much**
+rather than too little. When a new value for a functional property supersedes
+an old one (`livesIn` Hamburg, then Koeln) while the gate is skipping, the old
+base triple is removed and the old claim is marked superseded at once, but the
+derivations of the old value (for example `Anna relatedTo Hamburg`) stay in the
+inferred graph until the next catch-up rebuilds it; the reasoner is not run to
+drop them. Until then, a reader of the inferred graphs can still see a
+derivation of a value the user has just corrected. Below the threshold, or with
+the gate off, a correction drops those derivations synchronously as before.
+
 Retractions already rebuild the affected inferred graph on their own and are
 unchanged.
 

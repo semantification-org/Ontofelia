@@ -130,7 +130,13 @@ export function registerGatewayCommand(program: Command) {
     .description('Run gateway in foreground (for systemd)')
     .action(async () => {
       const config = await loadConfig();
-      await startGateway(config);
+      // Under a supervisor this command writes no pid file, so it must not remove one
+      // that belongs to a separately started gateway.
+      const shutdown = installShutdownHandlers({
+        removePid: async () => {}, exit: code => process.exit(code), on: (sig, h) => process.on(sig, h),
+        onError: msg => logger.warn(msg),
+      });
+      shutdown.setApp(await startGateway(config));
       // Don't exit — keep running for systemd
     });
   

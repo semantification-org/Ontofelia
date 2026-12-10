@@ -6,7 +6,7 @@
  * initiative cycle it is confined to the goal that cycle was woken for.
  */
 
-import { GoalStack } from './GoalStack.js';
+import { GoalStack, type Goal } from './GoalStack.js';
 import { isOpenGoal } from './goalSummary.js';
 
 const RESPOND_TO_USER = 'urn:shared:ontology#cog/RespondToUser';
@@ -35,12 +35,21 @@ export interface UpdateGoalStepRequest {
 }
 
 export type UpdateGoalStepResult =
-  | { ok: true; goalUri: string; label: string; changed: string[] }
+  | { ok: true; goalUri: string; label: string; changed: string[]; warning?: string }
   | { ok: false; message: string };
 
 export interface UpdateGoalStepDeps {
   goalStack: GoalStack;
   now?: Date;
+  /**
+   * Registers the wake job of a goal. Called when a blocked goal is set active
+   * again and carries a wake and a valid mandate: a blocked goal has no wake job
+   * (the post-run step skips it and a wake firing while blocked is dropped), so
+   * without this the goal would stay silent until the next restart. The
+   * registration replaces any pending job of the goal, so it never duplicates.
+   * A failure is reported in the result's `warning` and never fails the update.
+   */
+  registerWake?: (goal: Goal) => Promise<void>;
 }
 
 const refuse = (message: string): UpdateGoalStepResult => ({ ok: false, message });
@@ -142,5 +151,16 @@ export async function updateGoalStep(
     await gs.setStatus(goal.uri, status as SettableStatus, blockedReason, now);
     changed.push('status');
   }
-  return { ok: true, goalUri: goal.uri, label: goal.goalLabel, changed };
+  let warning: string | undefined;
+  if (status === 'active' && goal.status === 'blocked' && deps.registerWake) {
+    try {
+      const fresh = await gs.get(goal.uri);
+      if (fresh && fresh.status === 'active' && fresh.wakeAt && (await gs.isMandateValid(fresh.mandatedBy))) {
+        await deps.registerWake(fresh);
+      }
+    } catch (e) {
+      warning = `The goal is active again, but its wake job could not be registered (${(e as Error).message}); it will be picked up at the next restart.`;
+    }
+  }
+  return { ok: true, goalUri: goal.uri, label: goal.goalLabel, changed, ...(warning ? { warning } : {}) };
 }

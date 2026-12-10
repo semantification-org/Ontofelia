@@ -1,6 +1,7 @@
 /**
- * Repro: the consolidation watermark is written after the aggregates, in two
- * separate updates.
+ * An incremental consolidation commits its aggregates and its watermark in one
+ * update request; the tests below guard that. Before, the watermark was written
+ * after the aggregates, in two separate updates.
  *
  * `consolidateIncremental` raises the skill aggregates first and calls
  * `setWatermark` afterwards, which is a DELETE of the old value followed by an
@@ -14,7 +15,7 @@
  * Proxy that rejects ONLY the updates that touch `lastConsolidatedAt`
  * (matched on the query text); every other call passes through.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { mkdtempSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -61,6 +62,23 @@ async function successCount(store: TriplestoreAdapter): Promise<number> {
     SELECT ?succ WHERE { GRAPH <${g}> {
       ?s a <${COGT}Skill> ; <${COGT}toolName> "searchKb" ; <${COGT}successCount> ?succ } }`);
   return Number(r.bindings![0].succ.value);
+}
+
+async function seqSuccessCount(store: TriplestoreAdapter): Promise<number> {
+  const g = GraphUriResolver.getCogProceduralGraph(AGENT);
+  const r = await store.query(`
+    SELECT ?succ WHERE { GRAPH <${g}> {
+      ?s a <${COGT}SequenceSkill> ; <${COGT}successCount> ?succ } }`);
+  expect(r.bindings).toHaveLength(1);
+  return Number(r.bindings![0].succ.value);
+}
+
+/** successCount of every Skill row, sorted. */
+async function allSkillCounts(store: TriplestoreAdapter): Promise<number[]> {
+  const g = GraphUriResolver.getCogProceduralGraph(AGENT);
+  const r = await store.query(`
+    SELECT ?succ WHERE { GRAPH <${g}> { ?s a <${COGT}Skill> ; <${COGT}successCount> ?succ } }`);
+  return (r.bindings ?? []).map((b) => Number(b.succ.value)).sort((a, b) => a - b);
 }
 
 /**
@@ -117,7 +135,7 @@ describe('ProceduralMemory watermark write failures', () => {
     expect(await successCount(store)).toBe(2);
   });
 
-  it.fails('a consolidation retried after a failed watermark write does not count the same traces twice', async () => {
+  it('a consolidation retried after a failed watermark write does not count the same traces twice', async () => {
     await pm.recordTrace(trace(1));
     await pm.consolidateIncremental({ until: at(5), firstWindowMs: 86_400_000 * 10 });
     const n = await successCount(store);
@@ -132,7 +150,7 @@ describe('ProceduralMemory watermark write failures', () => {
     expect(await successCount(store)).toBe(n + 1);
   });
 
-  it.fails('a failure after the watermark DELETE keeps a watermark', async () => {
+  it('a failure after the watermark DELETE keeps a watermark', async () => {
     await pm.recordTrace(trace(1));
     await pm.consolidateIncremental({ until: at(5), firstWindowMs: 86_400_000 * 10 });
     expect(await pm.getWatermark()).toBeDefined();
@@ -142,5 +160,84 @@ describe('ProceduralMemory watermark write failures', () => {
     await expect(pm2.consolidateIncremental({ until: at(20) })).rejects.toThrow('watermark write failed');
 
     expect(await pm.getWatermark()).toBeDefined();
+  });
+  it('sequence skills: a retry after a failed watermark write counts each cycle once', async () => {
+    const seqTrace = (min: number, cycleId: string, pos: number, tool: string): TraceInput => ({
+      ...trace(min),
+      toolName: tool,
+      cycleId,
+      sequencePos: pos,
+    });
+    const cycle = async (min: number, id: string) => {
+      await pm.recordTrace(seqTrace(min, id, 1, 'searchKb'));
+      await pm.recordTrace(seqTrace(min, id, 2, 'readDoc'));
+    };
+    await cycle(1, 'c1');
+    await cycle(2, 'c2');
+    await cycle(3, 'c3');
+    await pm.consolidateIncremental({ until: at(5), firstWindowMs: 86_400_000 * 10 });
+    expect(await seqSuccessCount(store)).toBe(3);
+
+    await cycle(10, 'c4');
+    const pm2 = new ProceduralMemory(failingWatermarkWrite(store), AGENT, registry);
+    await expect(pm2.consolidateIncremental({ until: at(20) })).rejects.toThrow('watermark write failed');
+    await pm.consolidateIncremental({ until: at(20) });
+    expect(await seqSuccessCount(store)).toBe(4);
+  });
+
+  it('a failed aggregate write is all-or-nothing too', async () => {
+    await pm.recordTrace(trace(1));
+    await pm.consolidateIncremental({ until: at(5), firstWindowMs: 86_400_000 * 10 });
+    expect(await successCount(store)).toBe(1);
+    await pm.recordTrace(trace(10));
+
+    const failing = new Proxy(store, {
+      get(target, prop, receiver) {
+        if (prop === 'update') {
+          return async (query: string) => {
+            if (query.includes('successCount')) throw new Error('aggregate write failed');
+            return target.update(query);
+          };
+        }
+        const v = Reflect.get(target, prop, receiver);
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    });
+    const pm2 = new ProceduralMemory(failing, AGENT, registry);
+    await expect(pm2.consolidateIncremental({ until: at(20) })).rejects.toThrow('aggregate write failed');
+    expect((await pm.getWatermark())?.toISOString()).toBe(at(5).toISOString());
+    expect(await successCount(store)).toBe(1);
+
+    await pm.consolidateIncremental({ until: at(20) });
+    expect(await successCount(store)).toBe(2);
+  });
+
+  it('one run is one update request holding the aggregates and the watermark', async () => {
+    await pm.recordTrace(trace(1));
+    await pm.consolidateIncremental({ until: at(5), firstWindowMs: 86_400_000 * 10 });
+    await pm.recordTrace(trace(10));
+
+    const spy = vi.spyOn(store, 'update');
+    try {
+      await pm.consolidateIncremental({ until: at(20) });
+      expect(spy).toHaveBeenCalledTimes(1);
+      const text = String(spy.mock.calls[0][0]);
+      expect(text).toContain('lastConsolidatedAt');
+      expect(text).toContain('successCount');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('tool names that map to one skill IRI are merged, not overwritten', async () => {
+    const named = (min: number, toolName: string): TraceInput => ({ ...trace(min), toolName });
+    await pm.recordTrace(named(1, 'search-kb'));
+    await pm.recordTrace(named(2, 'search_kb'));
+    await pm.consolidateIncremental({ until: at(5), firstWindowMs: 86_400_000 * 10 });
+    expect(await allSkillCounts(store)).toEqual([2]);
+
+    await pm.recordTrace(named(10, 'search-kb'));
+    await pm.consolidateIncremental({ until: at(20) });
+    expect(await allSkillCounts(store)).toEqual([3]);
   });
 });

@@ -22,6 +22,7 @@ import { initTriplestore } from './services/triplestore.js';
 import { REASONING_CATCHUP_JOB, REASONING_CATCHUP_DEFAULT, runReasoningCatchupJob } from './services/reasoningCatchup.js';
 import { initToolRegistry } from './services/tools.js';
 import { initChannels } from './services/channels.js';
+import { closeGatewayResources } from './closeResources.js';
 import { initPluginsAndSkills } from './services/plugins.js';
 import type { GatewayContext } from './context.js';
 import { DEFAULT_SYSTEM_PROMPT } from './defaultSystemPrompt.js';
@@ -233,6 +234,8 @@ export async function startGateway(config: OntofeliaConfig): Promise<FastifyInst
     },
     // Lazy: the telegram adapter may connect after this point; resolve at send.
     channel: () => channelRegistry.get('telegram') as NotificationChannelPort | undefined,
+    // With the cycle off the owner is still notified; only the audit episode (part of the layer) is skipped.
+    layerOn: () => defaultAgent.isLayerOn(),
     // Owner-target resolution order: notifications.target ?? telegram.ownerChatId
     // ?? telegram.ownerId ?? the SOLE telegram allowlist entry (only when no
     // ownerId is set). We deliberately do NOT fall back to
@@ -249,7 +252,11 @@ export async function startGateway(config: OntofeliaConfig): Promise<FastifyInst
       if (!res.target && !warnedNoOwnerTarget) {
         warnedNoOwnerTarget = true;
         logger.warn(
-          res.reason === 'ambiguous-allowlist'
+          res.reason === 'invalid-owner-id'
+            ? 'Proactive notifications are suppressed: channels.telegram.ownerId is set but is not a ' +
+                'valid Telegram user id, so nobody has owner rights. Fix channels.telegram.ownerId or set ' +
+                'notifications.target or channels.telegram.ownerChatId.'
+            : res.reason === 'ambiguous-allowlist'
             ? 'Proactive notifications need an explicit owner target: multiple telegram users are ' +
                 'allowlisted and none is designated as owner. Set notifications.target or ' +
                 'channels.telegram.ownerChatId — no notification will be delivered until then.'
@@ -334,7 +341,7 @@ export async function startGateway(config: OntofeliaConfig): Promise<FastifyInst
   // update_goal_step records progress on a goal; an unattended initiative cycle
   // may touch only the goal it was woken for (docs/initiative-architecture.md §9).
   toolRegistry.register(new UpdateGoalStepTool({
-    update: async (req) => agents.get(req.agentId)?.updateGoalStep(req),
+    update: async (req) => agents.get(req.agentId)?.updateGoalStep(req, (goal) => initiativeService.registerGoalWake(goal)),
   }));
 
   // The self-model was derived at initialize(), before the tools above existed:
@@ -482,16 +489,9 @@ export async function startGateway(config: OntofeliaConfig): Promise<FastifyInst
 
   // Cleanup hook
   fastify.addHook('onClose', async () => {
-    sessionStore.close();
-    scheduler.stop();
-    try {
-      await triplestore.stop();
-    } catch (e) {
-      logger.warn('Could not stop the triplestore cleanly: ' + (e as Error).message);
-    }
-    if (fusekiWatchdog) fusekiWatchdog.stop();
-    if (fusekiManager) await fusekiManager.stop();
-    await channelRegistry.disconnectAll();
+    await closeGatewayResources({
+      channelRegistry, scheduler, agents: agents.values(), sessionStore, triplestore, fusekiWatchdog, fusekiManager,
+    });
   });
 
   // --- Register Route Modules ---

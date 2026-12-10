@@ -182,6 +182,14 @@ procedural memory **biases**, it does not **dictate**.
 Runs as a scheduled job (default every 6 hours, or after N=50 new traces,
 whichever first).
 
+The "new traces window" is not a pure time window. A scheduled run keeps a
+`cogt:lastConsolidatedAt` watermark (its upper edge is held back by two minutes),
+and every trace is written with a `cogt:awaitingConsolidation` marker that the run
+counting it removes. A run counts the marked traces that started by its upper
+edge, even when they lie behind the watermark because their cycle stored them
+late, so each trace is counted once. Traces written before the marker existed
+carry none and are counted by the time window only.
+
 ```
 For each (toolName, forGoalType) pair in the new traces window:
   fetch existing Skill row (or create empty)

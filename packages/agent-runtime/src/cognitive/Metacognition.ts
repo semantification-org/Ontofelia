@@ -18,6 +18,7 @@
 
 import { OWNER_USER_KEY, compareIso, type TriplestoreAdapter } from '@ontofelia/core';
 import { GraphUriResolver, reflectOnWorldview, type ConflictDetector } from '@ontofelia/semantic-memory';
+import { goalCoreLines } from './GoalStack.js';
 import type { ComprehensionResult, RecallEntry } from './Comprehension.js';
 
 const COGT = 'urn:shared:ontology#cog/';
@@ -613,14 +614,8 @@ export class Metacognition {
       } } LIMIT 1`);
     if ((existing.bindings ?? []).length > 0) return;
     const lines = [
-      `<${uri}> <${RDF_TYPE}> <${COGT}Goal> .`,
-      `<${uri}> <${COGT}goalId> "${escapeLiteral(goalId)}" .`,
-      `<${uri}> <${COGT}goalType> <${goalType}> .`,
-      `<${uri}> <${COGT}goalLabel> "${escapeLiteral(label)}" .`,
-      `<${uri}> <${COGT}goalStatus> "active" .`,
-      `<${uri}> <${COGT}priority> "0.4"^^<${XSD}decimal> .`,
+      ...goalCoreLines(uri, goalId, { goalType, goalLabel: label, status: 'active', priority: 0.4 }, iso),
       `<${uri}> <${COGT}longTerm> "true"^^<${XSD}boolean> .`,
-      `<${uri}> <${COGT}createdAt> "${iso}"^^<${XSD}dateTime> .`,
       `<${uri}> <${COGT}forUser> "${escapeLiteral(user)}" .`,
     ];
     await this.triplestore.update(`INSERT DATA { GRAPH <${graph}> {\n${lines.join('\n')}\n} }`);

@@ -69,6 +69,12 @@ export type UserScope = string;
 
 export interface EpisodeInput {
   episodeType: EpisodeType;
+  /**
+   * A pre-reserved IRI (see {@link EpisodicMemory.reserveUri}) for an episode
+   * whose write is deferred but whose IRI is handed out first. Not stored as a
+   * property; it only fixes the subject.
+   */
+  uri?: EpisodeId;
   occurredAt?: Date;
   sessionId?: string;
   cycleId?: string;
@@ -336,6 +342,11 @@ export class EpisodicMemory {
     return GraphUriResolver.getCogEpisodicGraph(this.agentId);
   }
 
+  /** Reserve the IRI of an episode that is appended later (pass it as `EpisodeInput.uri`). */
+  reserveUri(): EpisodeId {
+    return this.newUri();
+  }
+
   private newUri(): string {
     const rand =
       typeof globalThis.crypto?.randomUUID === 'function'
@@ -366,7 +377,7 @@ export class EpisodicMemory {
     tail?: { count: number; latestUri?: string; latestId?: string },
   ): { uri: EpisodeId; episodeId: string; update: string; lines: string[] } {
     const graph = this.graphUri();
-    const uri = this.newUri();
+    const uri = ep.uri ?? this.newUri();
     const occurredAt = (ep.occurredAt ?? new Date()).toISOString();
 
     let seq = 1;
@@ -719,7 +730,10 @@ export class EpisodicMemory {
   /**
    * Read the minimal per-episode facts the retention sweep needs. Skips episodes
    * already reduced to Frozen (they carry `cogt:frozen` and lack `occurredAt`),
-   * which keeps the sweep idempotent.
+   * which keeps the sweep idempotent. The consolidation ledger episodes
+   * (`consolidation-promoted`, `consolidation-superseded`) are left out: they
+   * hold no message text, only a claim hash tag, and the promotion ledger is
+   * read from them, so no tier may collapse or reduce them.
    */
   private async readForRetention(): Promise<RetentionRecord[]> {
     const graph = this.graphUri();
@@ -731,6 +745,10 @@ export class EpisodicMemory {
           OPTIONAL { ?ep <${COGT}sessionId>     ?sessionId . }
           OPTIONAL { ?ep <${COGT}payload>       ?payload . }
           FILTER NOT EXISTS { ?ep <${COGT}frozen> ?f . }
+          FILTER NOT EXISTS {
+            ?ep <${COGT}episodeType> ?ledgerType .
+            FILTER (?ledgerType IN ("consolidation-promoted", "consolidation-superseded"))
+          }
         }
       }`);
     return (res.bindings ?? []).map((r) => ({
@@ -1298,6 +1316,24 @@ export class EpisodicMemory {
       if (w === undefined || compareIso(when, w) > 0) out.add(hash);
     }
     return out;
+  }
+
+  /**
+   * The claim the newest `consolidation-promoted` episode of one hash links
+   * (`cogt:hasClaim`), for the user's own episodes; undefined when there is no
+   * such episode or it links no claim. Read-only.
+   */
+  async latestPromotedClaim(userScope: UserScope, claimHash: string): Promise<string | undefined> {
+    assertScope(userScope);
+    if (!/^[0-9a-f]{64}$/.test(claimHash)) return undefined;
+    const hits = await this.runSelect(
+      `?ep <${COGT}episodeType> "consolidation-promoted" ; <${COGT}tags> ${sparqlStringLiteral(CLAIM_HASH_TAG + claimHash)} .`,
+      userScope,
+    );
+    let newest: EpisodeHit | undefined;
+    for (const h of hits) if (newest === undefined || compareIso(h.occurredAt, newest.occurredAt) > 0) newest = h;
+    if (newest === undefined) return undefined;
+    return (await this.multiValued(`<${COGT}hasClaim>`, [newest.uri])).get(newest.uri)?.[0];
   }
 
   private async runSelect(constraint: string, userScope: UserScope): Promise<EpisodeHit[]> {

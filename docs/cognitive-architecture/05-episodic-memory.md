@@ -118,7 +118,9 @@ SELECT ?ep ?when ?text ?p ?o WHERE {
 ## 4. The narrative chain
 
 Episodes within a session are chained by `cogt:precededBy`. The chain lets
-the agent reconstruct conversational flow:
+the agent reconstruct conversational flow. It stays one linear chain even when a
+new message arrives while the previous turn's episodes are still queued for
+writing: the new inbound episode is then appended behind that queue.
 
 ```turtle
 cog:ep_001 a cogt:Episode ;
@@ -365,7 +367,8 @@ owner-only `/cog consolidate-episodes` run it. It deviates from the sketch in
   evidence) in the user graph of that user (`urn:<agent>:user:<sender id>`), then rebuilds the
   inferred graph. Other users' graphs are never touched. The
   `consolidation-promoted` episode stays, so the ledger still blocks a
-  re-promotion.
+  re-promotion. If the lookup for that copy fails, the base delete still runs and
+  the result says the copy could not be checked; retracting again retries it.
 
 ### 6.5 As built: pattern 3 (user preference)
 
@@ -437,8 +440,15 @@ With the flag off nothing is read or written.
   source wrote is untouched. A system withdrawal is not a user retraction: it
   releases the value's ledger entry, so a later consistent shift back promotes it
   again, while a preference retracted by hand does not come back.
+  A shift interrupted after the new value was written is completed by the next
+  run: it writes the missing promotion episode and withdraws the earlier value
+  (counted as `alreadyPromoted` or `alreadyPresent` and `superseded`, not as
+  `promoted`); a complete shift writes nothing again.
+  A value withdrawn whose `consolidation-superseded` episode was lost is released
+  by the next run (its newest claim is "superseded"), so it is promoted again
+  when the user's newest choices return to it; a retraction by hand is never released.
 - **Not done.** A user already holding two preferences from before the shift
-  rule is not repaired (withdrawal happens only on a new promotion). Retraction
+  rule is not repaired (withdrawal happens only for a qualified value). Retraction
   through `memory_retract` removes the triple from the user graph like any other
   fact.
 ---
@@ -456,7 +466,9 @@ Episodic memory grows unboundedly without retention. Tiered scheme:
 
 The retention job is policy-driven (uses `core:retentionPolicy` from
 `urn:shared:meta`). Privacy-classed episodes (`core:privacyClass "secret"`)
-go cold after 7 days regardless.
+go cold after 7 days regardless. The consolidation ledger episodes
+(`consolidation-promoted`, `consolidation-superseded`) are exempt from every tier,
+because promotions and withdrawals are read from them.
 
 ### 7.1 Per-user scope
 

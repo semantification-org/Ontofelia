@@ -21,8 +21,9 @@ export class MemoryRetractTool implements ToolDefinition {
   description =
     'Hard-delete a fact and its provenance (claim + evidence) from the knowledge graph. ' +
     'Traceless removal for privacy/retention — not normal belief revision. ' +
-    'Do not use for corrections or updates — new facts supersede old ones automatically; ' +
-    'use only when the user explicitly asks to forget or delete.';
+    'Use it when the user asks to forget or delete a fact, or to remove the wrong value of a multi-valued property ' +
+    'after a correction (then `object` must be given, otherwise all values of the predicate are deleted). ' +
+    'Do not use it for a single-valued (functional) property: a new fact supersedes the old one automatically.';
   category: ToolCategory = 'memory';
   permissions: ToolPermission[] = ['memory:delete'];
   hostOnly = true;
@@ -110,11 +111,21 @@ export class MemoryRetractTool implements ToolDefinition {
     // the same graph this tool allows), and nowhere else. Another user's graph is
     // never in this list; the target graph itself is handled by the full delete.
     const cascadeGraphs: string[] = [];
+    let copyLookupFailed = false;
+    let own: string | undefined;
+    let ownIri = '';
     try {
-      const own = GraphUriResolver.getUserGraph(context.agentId, context.senderId ?? '');
-      if (context.senderId && own !== targetGraph) {
-        this.registry.assertWritable(own);
-        const ownIri = sparqlIri(own);
+      const candidate = GraphUriResolver.getUserGraph(context.agentId, context.senderId ?? '');
+      if (context.senderId && candidate !== targetGraph) {
+        this.registry.assertWritable(candidate);
+        ownIri = sparqlIri(candidate);
+        own = candidate;
+      }
+    } catch {
+      // No usable own graph: nothing to cascade into.
+    }
+    if (own) {
+      try {
         // Only a graph that really holds such a copy is touched (and rebuilt).
         const copy = await this.triplestore.ask(`
           PREFIX claim: <${CLAIM_NS}>
@@ -128,9 +139,10 @@ export class MemoryRetractTool implements ToolDefinition {
                    claim:status "accepted" .
           } }`);
         if (copy) cascadeGraphs.push(own);
+      } catch {
+        // A store error is not "no copy": remember it and say so in the result.
+        copyLookupFailed = true;
       }
-    } catch {
-      // No usable own graph: nothing to cascade into.
     }
 
     try {
@@ -160,15 +172,20 @@ export class MemoryRetractTool implements ToolDefinition {
       }
     }
 
+    const lookupWarning = copyLookupFailed
+      ? ' The consolidated copy in your own graph could not be checked (the lookup failed), so it may remain; retract again to retry it.'
+      : '';
     return {
       success: true,
-      output: `Hard-deleted fact <${args.subject}> <${args.predicate}> and its provenance from <${targetGraph}>.`,
+      output: `Hard-deleted fact <${args.subject}> <${args.predicate}> and its provenance from <${targetGraph}>.${lookupWarning}`,
       auditEntry: {
         toolName: this.name,
         timestamp: new Date().toISOString(),
         duration: Date.now() - startTime,
         input: args,
-        output: 'Fact and provenance hard-deleted',
+        output: copyLookupFailed
+          ? 'Fact and provenance hard-deleted; consolidated copy not checked, retract again to retry'
+          : 'Fact and provenance hard-deleted',
         success: true,
         permissions: this.permissions
       }

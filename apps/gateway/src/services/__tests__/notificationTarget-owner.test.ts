@@ -41,9 +41,39 @@ describe('owner notification target versus the gateway owner check', () => {
     expect(isOwnerWith(res.target!, undefined)).toBe(true);
   });
 
+  it('a malformed owner id yields no target and never falls back to the allowlist', () => {
+    for (const bad of ['abc', '12 3', '-5', '1.5', 0, -7, 1.5]) {
+      for (const list of [['222'], ['111', '222'], []]) {
+        const res = resolveOwnerTarget({ ownerId: bad as string, allowlistSenderIds: list });
+        expect(res.target, `owner id ${JSON.stringify(bad)}`).toBeUndefined();
+        expect(res.reason).toBe('invalid-owner-id');
+      }
+    }
+  });
+
+  it('an unset owner id keeps the legacy sole-allowlist fallback', () => {
+    for (const unset of [undefined, null, '', '  ']) {
+      expect(resolveOwnerTarget({ ownerId: unset, allowlistSenderIds: ['222'] }).target).toBe('222');
+    }
+  });
+
+  it('never targets a non-owner, whatever the owner id is', () => {
+    for (const id of [OWNER_ID, 'abc', '-5', 0, undefined, null, '']) {
+      for (const list of [['222'], ['111', '222'], []]) {
+        const res = resolveOwnerTarget({ ownerId: id as string, allowlistSenderIds: list });
+        if (res.target !== undefined) expect(isOwnerWith(res.target, id as string)).toBe(true);
+      }
+    }
+  });
+
   it('prefers the owner id over the allowlist entries', () => {
     const res = resolveOwnerTarget({ ownerId: OWNER_ID, allowlistSenderIds: ['111', '222'] });
     expect(res.target).toBe('111');
+  });
+
+  it('an explicit configured target and owner chat id still win over a malformed owner id', () => {
+    expect(resolveOwnerTarget({ configuredTarget: '333', ownerId: 'abc', allowlistSenderIds: ['222'] }).target).toBe('333');
+    expect(resolveOwnerTarget({ ownerChatId: '444', ownerId: 'abc', allowlistSenderIds: ['222'] }).target).toBe('444');
   });
 
   it('an explicit configured target and owner chat id still win over the owner id', () => {

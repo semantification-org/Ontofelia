@@ -672,6 +672,15 @@ export class CycleManager {
     }
   }
 
+  /**
+   * Resolve once the writes queued for `sessionId` so far have settled (never
+   * throws). A deferred inbound episode is stored by then, so a reader that looks
+   * it up in the store (the mandate check) sees it.
+   */
+  async awaitSessionPersist(sessionId: string): Promise<void> {
+    await this.persistTails.get(sessionId)?.catch(() => undefined);
+  }
+
   /** Newest persist timings, oldest first; bounded by {@link PERSIST_SAMPLE_CAP}. */
   private readonly persistLog: PersistSample[] = [];
 
@@ -1041,7 +1050,10 @@ export class CycleManager {
               : await this.manageInitiativeGoals(gs, options.initiativeGoalUri);
           const goal = managed.goal;
           goalConflict = managed.conflict;
-          if (mcOn) signals.goalDrift = this.noteTopGoal(sessionId, userKey, goal, goalExtras.cause);
+          // The previous turn's top goal is remembered with metacognition off too: a
+          // closing cue closes it. Only the drift signal depends on the flag.
+          const drift = this.noteTopGoal(sessionId, userKey, goal, goalExtras.cause);
+          if (mcOn) signals.goalDrift = drift;
           activeGoalUri = goal.uri;
           activeGoalType = goal.goalType;
           goalType = goal.goalType;
@@ -1172,6 +1184,21 @@ export class CycleManager {
       if (options.episodicEnabled === false) return undefined;
       if (inboundEpisodeUri) return inboundEpisodeUri;
       try {
+        if (this.persistTails.has(sessionId)) {
+          // An earlier turn of this session still has its episodes queued. Writing
+          // now would put this inbound episode ahead of that turn's response and
+          // fork the `precededBy` chain, so hand out the IRI at once and append
+          // behind the queued persist (the reply never waits for it).
+          const memory = new EpisodicMemory(this.triplestore, this.agentId);
+          const uri = memory.reserveUri();
+          const input = this.inboundEpisodeInput(envelope, sessionId, cycleId, startedAt, activeGoalUri, perception);
+          void this.enqueuePersist(sessionId, async () => {
+            await memory.append({ ...input, uri });
+          });
+          inboundEpisodeUri = uri;
+          inboundAbout = perception?.about ?? [];
+          return inboundEpisodeUri;
+        }
         inboundEpisodeUri = await this.appendInboundEpisode(
           envelope,
           sessionId,
@@ -1378,7 +1405,10 @@ export class CycleManager {
       return this.implicitGoal(gs, userKey, extras);
     }
     if (signal) {
-      const [top, ...rest] = candidates;
+      // The goal the previous turn worked on, if it is still a candidate; else the newest.
+      const previousUri = this.lastTopGoal.get(`${sessionId}\u0000${userKey}`);
+      const top = candidates.find((g) => g.uri === previousUri) ?? candidates[0];
+      const rest = candidates.filter((g) => g !== top);
       await gs.setStatus(top.uri, signal === 'satisfied' ? 'resolved' : 'abandoned');
       candidates = rest;
       const next = candidates[0] ?? armed[0];

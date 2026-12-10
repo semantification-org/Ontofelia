@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { fileURLToPath } from 'url';
-import { createLogger, MessageEnvelope, PRIMARY_AGENT_ID, resolveAgentId } from '@ontofelia/core';
+import { classifyTelegramOwnerId, createLogger, MessageEnvelope, PRIMARY_AGENT_ID, resolveAgentId } from '@ontofelia/core';
 import type { AgentRuntime } from '@ontofelia/agent-runtime';
 import { resolveTelegramSender } from '@ontofelia/channels';
 import type { TelegramAdapter } from '@ontofelia/channels';
@@ -158,12 +158,12 @@ function formatTablesForTelegram(text: string): string {
 }
 
 /**
- * Startup warning for legacy owner mode. Returns the message to log when no
- * `channels.telegram.ownerId` is configured (every approved account is then the
- * owner), or undefined when an owner id is set.
+ * Startup warning for legacy owner mode. Returns the message to log when the
+ * `channels.telegram.ownerId` is unset (undefined, null or blank: every approved
+ * account is then the owner), or undefined when an owner id is set, valid or not.
  */
 export function telegramOwnerWarning(config: OntofeliaConfig): string | undefined {
-  if (config.channels?.telegram?.ownerId !== undefined) return undefined;
+  if (classifyTelegramOwnerId(config.channels?.telegram?.ownerId).kind !== 'unset') return undefined;
   return 'channels.telegram.ownerId is not set: every approved Telegram user is treated as the owner ' +
     '(exec tool, owner commands, the owner\'s private memory). Set channels.telegram.ownerId to your ' +
     'Telegram user id so that other approved users get their own identity without owner rights.';

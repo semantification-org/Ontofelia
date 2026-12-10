@@ -437,7 +437,7 @@ export class KnowledgeEngine {
    * That spawned ad-hoc predicates disconnected from the TBox and was the
    * main reason the reasoner had almost nothing to do.
    */
-  private toPropertyUri(name: string): string {
+  toPropertyUri(name: string): string {
     if (name.startsWith('urn:') || name.startsWith('http://') || name.startsWith('https://')) {
       assertSafeUri(name);
       return name;
@@ -1771,6 +1771,7 @@ export class KnowledgeEngine {
     claim: { claimUri: string; objectTriple: string; assertedInGraph: string },
     agentId: string,
     supersedingClaimUri: string,
+    opts: { skipRetraction?: boolean } = {},
   ): Promise<boolean> {
     const now = new Date().toISOString();
     const conflictsGraph = GraphUriResolver.getConflictsGraph(agentId);
@@ -1861,7 +1862,10 @@ export class KnowledgeEngine {
       // entailment still independently derivable is excluded by the diff,
       // so we never over-retract. Without this step the inferred graph
       // accumulates stale conclusions after every belief revision.
-      if (this.reasoner && retired) {
+      // When the reasoning gate deferred this write, the inferred graphs are
+      // marked stale and the catch-up rebuilds them from the facts, which
+      // drops this triple's entailments; no reasoner run happens here.
+      if (this.reasoner && retired && !opts.skipRetraction) {
         try {
           const scope = GraphUriResolver.getInferenceScope(agentId, claim.assertedInGraph);
           const stale = await this.reasoner.materialize([retired], scope.aboxGraphs);
@@ -1991,6 +1995,41 @@ export class KnowledgeEngine {
   }
 
   /**
+   * The content hash of the last COMPLETED import of a source (every fact of it
+   * stored), or undefined when none is recorded. Unlike `hasEvidence`, a
+   * partially imported source never answers here.
+   */
+  async importCompletedHash(agentId: string, sourceUri: string): Promise<string | undefined> {
+    assertValidEvidenceSourceUri(sourceUri);
+    const evidenceGraph = this.assertGraph(GraphUriResolver.getEvidenceGraph(agentId));
+    const res = await this.triplestore.query(`
+      SELECT ?h WHERE { GRAPH ${sparqlIri(evidenceGraph)} {
+        ${sparqlIri(sourceUri)} <urn:shared:ontology#importCompletedHash> ?h .
+      } }
+    `);
+    return res.bindings?.[0]?.['h']?.value;
+  }
+
+  /**
+   * Records that the import of a source completed with this hash; replaces any
+   * earlier value. Without a hash the record is only removed (an import starts).
+   */
+  async recordImportCompleted(agentId: string, sourceUri: string, contentHash?: string): Promise<void> {
+    assertValidEvidenceSourceUri(sourceUri);
+    if (contentHash !== undefined && !/^sha256:[0-9a-f]{64}$/.test(contentHash)) {
+      throw new Error('Invalid contentHash: expected sha256:<64 hex>');
+    }
+    const g = sparqlIri(this.assertGraph(GraphUriResolver.getEvidenceGraph(agentId)));
+    const s = sparqlIri(sourceUri);
+    const p = '<urn:shared:ontology#importCompletedHash>';
+    await this.triplestore.update(`
+      DELETE { GRAPH ${g} { ${s} ${p} ?old } }
+      ${contentHash === undefined ? '' : `INSERT { GRAPH ${g} { ${s} ${p} ${sparqlStringLiteral(contentHash)} } }`}
+      WHERE { OPTIONAL { GRAPH ${g} { ${s} ${p} ?old } } }
+    `);
+  }
+
+  /**
    * Read-only SELECT for the Vault-LD export. The caller names every graph by
    * explicit IRI; a query that reads a variable graph (`GRAPH ?g`), federates
    * (`SERVICE`), imports a dataset (`FROM`) or is not a SELECT is refused.
@@ -2114,6 +2153,32 @@ export class KnowledgeEngine {
       : this.storeFactUnbatched(fact, context);
   }
 
+  /**
+   * Read-only: the subject, predicate and object IRIs a first store of `fact`
+   * returns (user node, agent entity or label match for the subject, resolved
+   * predicate, resolved entity or literal for the object), without writing.
+   * The duplicate path of `storeFact` uses it so a re-assertion names the same
+   * terms as the claim it points at.
+   */
+  private async lookupFactTerms(
+    fact: FactInput,
+    context: FactContext,
+  ): Promise<{ subjectUri: string; predicateUri: string; objectUri: string }> {
+    const targetGraph = this.assertGraph(this.resolveTargetGraph(fact, context));
+    const scope = { agentId: context.agentId, userId: context.userId };
+    const subject = await this.lookupEntityUri(
+      fact.subject, fact.subjectType, targetGraph, this.canonicalSubjectUri(fact, context), scope,
+    );
+    const builtinUri = this.toPropertyUri(fact.predicate);
+    const predicateUri = BUILTIN_NAMESPACES.some(ns => builtinUri.startsWith(ns))
+      ? builtinUri
+      : (await this.findPropertyByLabel(fact.predicate, context.agentId)) ?? builtinUri;
+    const objectUri = fact.objectType === 'literal' || !fact.objectType
+      ? fact.object
+      : (await this.lookupEntityUri(fact.object, fact.objectType, targetGraph, undefined, scope)).uri;
+    return { subjectUri: subject.uri, predicateUri, objectUri };
+  }
+
   private async storeFactUnbatched(fact: FactInput, context: FactContext): Promise<StoreResult> {
     // Duplicate check — skip if triple already exists
     if (await this.isDuplicate(fact, context.agentId, context)) {
@@ -2122,13 +2187,10 @@ export class KnowledgeEngine {
       const reassertedClaimUri = context.recordReassertion === true
         ? await this.recordReassertion(fact, context)
         : undefined;
+      const terms = await this.lookupFactTerms(fact, context);
       return {
         success: true,
-        subjectUri: this.toEntityUri(fact.subject),
-        predicateUri: this.toPropertyUri(fact.predicate),
-        objectUri: fact.objectType === 'literal' || !fact.objectType
-          ? fact.object
-          : this.toEntityUri(fact.object),
+        ...terms,
         newEntities: [],
         newProperties: [],
         tripleCount: 0,  // 0 = duplicate, not stored
@@ -2323,6 +2385,45 @@ export class KnowledgeEngine {
     return { outcome: 'promoted', claimUri: committed.claimUri, targetGraph };
   }
 
+  /** The accepted claim pattern 3 minted for one promotion hash in the user's graph, if any (read-only). */
+  async findConsolidatedPreferenceClaim(p: {
+    agentId: string; userKey: string; subjectUri: string; predicateUri: string; claimHash: string;
+  }): Promise<string | undefined> {
+    if (p.userKey === '' || p.userKey === 'all' || !/^[0-9a-f]{64}$/.test(p.claimHash)) return undefined;
+    const ONT = 'urn:shared:ontology#';
+    const found = await this.triplestore.query(`
+      SELECT ?c WHERE { GRAPH ${sparqlIri(GraphUriResolver.getClaimsGraph(p.agentId))} {
+        ?c a <${ONT}Claim> ; <${ONT}claimSubject> ${sparqlIri(p.subjectUri)} ;
+           <${ONT}claimPredicate> ${sparqlIri(p.predicateUri)} ;
+           <${ONT}assertedInGraph> ${sparqlIri(this.assertGraph(GraphUriResolver.getUserGraph(p.agentId, p.userKey)))} ;
+           <${ONT}sourceKind> "consolidation-preference" ;
+           <${ONT}ingestionRunId> ${sparqlStringLiteral(`consolidation:${p.claimHash}`)} ;
+           <${ONT}status> "accepted" .
+      } } ORDER BY ?c LIMIT 1`);
+    return found.bindings?.[0]?.['c']?.value;
+  }
+
+  /**
+   * Whether one claim pattern 3 minted in the user's graph was withdrawn by the
+   * system: status "superseded", with the preference source kind, on the given
+   * subject and predicate (read-only). A claim the user retracted is not
+   * "superseded" and does not count.
+   */
+  async isWithdrawnConsolidatedPreferenceClaim(p: {
+    agentId: string; userKey: string; subjectUri: string; predicateUri: string; claimUri: string;
+  }): Promise<boolean> {
+    if (p.userKey === '' || p.userKey === 'all') return false;
+    const ONT = 'urn:shared:ontology#';
+    return this.triplestore.ask(`
+      ASK { GRAPH ${sparqlIri(GraphUriResolver.getClaimsGraph(p.agentId))} {
+        ${sparqlIri(p.claimUri)} a <${ONT}Claim> ; <${ONT}claimSubject> ${sparqlIri(p.subjectUri)} ;
+           <${ONT}claimPredicate> ${sparqlIri(p.predicateUri)} ;
+           <${ONT}assertedInGraph> ${sparqlIri(this.assertGraph(GraphUriResolver.getUserGraph(p.agentId, p.userKey)))} ;
+           <${ONT}sourceKind> "consolidation-preference" ;
+           <${ONT}status> "superseded" .
+      } }`);
+  }
+
   /**
    * Withdraw preferences the preference consolidation (pattern 3) promoted
    * earlier, because a different value now supersedes them: each is retired
@@ -2448,6 +2549,12 @@ export class KnowledgeEngine {
   // retired, so the old claim can point forward to it; createClaim below
   // stores the claim under exactly this URI.
   const newClaimUri = this.claimService.mintClaimUri();
+  // Reasoning gate (off unless the owner sets `reasoning/asyncThreshold`): on a
+  // large graph the synchronous materialisation is skipped and a background
+  // catch-up rebuilds the inferred graphs later. Decided once, before the
+  // belief revision, so a superseding write skips the reasoner too.
+  const deferMaterialization = this.reasoner !== undefined && status === 'accepted'
+    && await this.shouldDeferMaterialization(context.agentId, targetGraph);
   if (status === 'accepted') {
     // Only supersede when the predicate IS functional (owl:FunctionalProperty)
     // or there is a genuine logical contradiction. Multi-valued / time-
@@ -2460,7 +2567,9 @@ export class KnowledgeEngine {
       );
       if (conflicting.length > 0) {
         for (const c of conflicting) {
-          if (await this.retireSupersededClaim(c, context.agentId, newClaimUri)) {
+          if (await this.retireSupersededClaim(
+            c, context.agentId, newClaimUri, { skipRetraction: deferMaterialization },
+          )) {
             supersededClaims.push(c.claimUri);
           }
         }
@@ -2475,11 +2584,6 @@ export class KnowledgeEngine {
   // empty. That is why the inferred graph stayed dead even though the
   // reasoner itself works.
   let inferredTriples: Array<{ subject: string; predicate: string; object: unknown }> = [];
-  // Reasoning gate (off unless the owner sets `reasoning/asyncThreshold`): on a
-  // large graph the synchronous materialisation is skipped and a background
-  // catch-up rebuilds the inferred graphs later.
-  const deferMaterialization = this.reasoner !== undefined && status === 'accepted'
-    && await this.shouldDeferMaterialization(context.agentId, targetGraph);
   if (this.reasoner && status === 'accepted' && !deferMaterialization) {
     const inputTriple: Triple = {
       subject: subject.uri,

@@ -129,6 +129,8 @@ describe('InitiativeService', () => {
     store = await makeStore();
     registry = GraphRegistry.create([AGENT]);
     cfg = new CognitiveConfig(store, AGENT);
+    // The layer is on: its jobs and the initiative dispatcher do nothing with the cycle off.
+    await cfg.setCycleManagerEnabled(true);
     gs = new GoalStack(store, registry, AGENT, SCOPE);
     scheduler = new FakeScheduler();
     dispatched = [];

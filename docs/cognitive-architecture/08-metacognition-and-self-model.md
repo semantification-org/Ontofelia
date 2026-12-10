@@ -364,7 +364,8 @@ background pass over `urn:<agent>:cog:meta` looks for:
 
 1. **Recurring impasse kind.** Same impasse kind in ≥ N cycles → write a
    `cogt:ChronicImpasse` resource and surface as a long-term goal
-   `cogt:ResolveChronicImpasse`.
+   `cogt:ResolveChronicImpasse`. This goal is listed in the goal stack like any
+   other long-term goal; it carries no owner mandate, so it never wakes the agent.
 2. **Capability gap.** Constraint pressure consistently around the same
    capability → write `cogt:CapabilityGap` and surface to the user as a
    suggestion.

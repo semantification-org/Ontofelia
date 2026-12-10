@@ -104,6 +104,8 @@ triples):
   thing a mandate can validly point to (§5.1). `arm_goal` (§9) therefore
   refuses to work without this flag. The owner switches it with the chat
   command `/cog cycle on` and `/cog cycle off` (`CognitiveConfig.setCycleManagerEnabled`).
+  It is the switch for the whole layer: with it off a wake runs no cycle and no
+  model call, and no cognitive job, goal tool or notification writes.
   The command is refused for non-owners and for synthetic owner senders
   (scheduler, cron, webhook, initiative; `isHumanOwnerTurn`). `/initiative`
   says so when the flag is off, and `/cog health` shows its state.
@@ -272,7 +274,11 @@ If dispatch throws, `recordWakeFailure` increments `consecutiveFailures`. At
 `initiative-failures-exceeded` and stops waking until something unblocks it.
 A successful dispatch clears the counter. When the goal is `resolved` or
 `abandoned` after a cycle, its goal session is archived; when it is still
-`active` with a `wakeAt`, the next wake is registered.
+`active` with a `wakeAt`, the next wake is registered. A blocked goal has no
+wake job, so `update_goal_step` registers one when it sets a blocked goal
+`active` again and the goal has a `wakeAt` and a valid mandate (a wake in the
+past fires after the usual short delay, through the guards; a failed
+registration does not fail the status update and is reported as a warning).
 
 ## 6. The initiative cycle
 

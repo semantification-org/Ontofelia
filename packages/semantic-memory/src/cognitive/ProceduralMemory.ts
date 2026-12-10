@@ -27,6 +27,12 @@ import { escapeSparqlStringContent } from '../utils/SparqlSyntax.js';
 const COGT = 'urn:shared:ontology#cog/';
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
+/**
+ * Marker on a trace that no consolidation has counted yet. Written with the
+ * trace, removed in the update that follows the aggregate writes. Traces written
+ * before the marker existed carry none and are windowed by `executedAt` only.
+ */
+const PENDING = `${COGT}awaitingConsolidation`;
 
 export type TraceId = string;
 export type SkillUri = string;
@@ -132,6 +138,8 @@ export interface TraceHit {
   /** Weight of `userSatisfied`; absent on signals written before weights existed. */
   satisfactionWeight?: number;
   forUser?: string;
+  /** True while the trace carries the "not yet consolidated" marker. */
+  awaitingConsolidation?: boolean;
 }
 
 export interface SkillSuggestion {
@@ -238,10 +246,14 @@ function percentile(sorted: number[], p: number): number {
 }
 
 /**
- * Traces newer than this are left for the next incremental consolidation: a
+ * Traces newer than this are left for the next incremental consolidation. A
  * cycle's traces are persisted after the reply, so a trace whose tool started
  * just before a run may not be written yet. Holding the window's upper edge back
- * keeps the watermark from stepping over it.
+ * keeps most of them in front of the watermark; a trace that is stored later
+ * than that (a cycle longer than the lag) is still counted exactly once,
+ * because every trace is written with the {@link PENDING} marker and an
+ * incremental run counts the marked traces that started by its upper edge,
+ * whatever the watermark says, and clears the marker.
  */
 export const CONSOLIDATION_LAG_MS = 120_000;
 
@@ -285,26 +297,41 @@ export class ProceduralMemory {
     return Number.isNaN(t) ? undefined : new Date(t);
   }
 
-  private async setWatermark(at: Date): Promise<void> {
+  /**
+   * The two operations that move the watermark to `at` (drop the old value,
+   * insert the new one). Checks that the setup graph is writable; the caller
+   * sends them, together with the run's aggregate writes, in one update.
+   */
+  private watermarkOps(at: Date): string[] {
     const graph = GraphUriResolver.getSetupGraph(this.agentId);
     this.registry?.assertWritable(graph);
     const subject = this.stateSubject();
-    await this.triplestore.update(`
-      DELETE { GRAPH <${graph}> { <${subject}> <${COGT}lastConsolidatedAt> ?old } }
-      WHERE  { GRAPH <${graph}> { <${subject}> <${COGT}lastConsolidatedAt> ?old } }`);
-    await this.triplestore.update(`
-      INSERT DATA { GRAPH <${graph}> {
+    return [
+      `DELETE { GRAPH <${graph}> { <${subject}> <${COGT}lastConsolidatedAt> ?old } }
+      WHERE  { GRAPH <${graph}> { <${subject}> <${COGT}lastConsolidatedAt> ?old } }`,
+      `INSERT DATA { GRAPH <${graph}> {
         <${subject}> <${COGT}lastConsolidatedAt> "${at.toISOString()}"^^<${XSD}dateTime> .
-      } }`);
+      } }`,
+    ];
   }
 
   /**
-   * Idempotent consolidation: aggregate only the traces after the stored
-   * `lastConsolidatedAt` watermark (exclusive) up to `until` (inclusive), then
-   * advance the watermark to `until`. Running it again over the same period finds
-   * nothing new, so counts are never added twice. The first run (no watermark)
-   * looks back `firstWindowMs`, as the old fixed window did. The watermark never
-   * moves backwards, and only moves after a successful consolidation.
+   * Idempotent consolidation. A run aggregates (a) every trace that still
+   * carries the pending marker and whose `executedAt` is at or before `until`,
+   * even when it lies behind the watermark (it was stored after an earlier run),
+   * and (b) the traces without a marker (written before markers existed) after
+   * the stored `lastConsolidatedAt` watermark (exclusive) up to `until`
+   * (inclusive). It then clears the markers it counted and advances the
+   * watermark to `until`. Running it again over the same data finds nothing new,
+   * so counts are never added twice. The first run (no watermark) looks back
+   * `firstWindowMs`, as the old fixed window did. The watermark never moves
+   * backwards, and only moves after a successful consolidation.
+   *
+   * All-or-nothing per run: every aggregate write of the run, the clearing of
+   * the pending markers and the watermark move are sent as ONE SPARQL Update
+   * request, which the store applies as a single transaction. A run that fails
+   * leaves the aggregates, the markers and the watermark as they were, so the
+   * retry counts each trace exactly once.
    */
   async consolidateIncremental(opts: IncrementalOptions = {}): Promise<ConsolidationReport> {
     if (!this.registry) {
@@ -323,8 +350,12 @@ export class ProceduralMemory {
         sequenceSkillsReinforced: 0,
       };
     }
-    const report = await this.consolidate({ since, until }, { sinceExclusive: mark !== undefined });
-    await this.setWatermark(until);
+    const ops: string[] = [];
+    const report = await this.collectConsolidation(
+      { since, until }, { sinceExclusive: mark !== undefined, pending: true }, ops,
+    );
+    ops.push(...this.watermarkOps(until));
+    await this.triplestore.update(ops.join(' ;\n'));
     return report;
   }
 
@@ -393,6 +424,7 @@ export class ProceduralMemory {
       `<${uri}> <${COGT}outcome> "${escapeLiteral(t.outcome)}" .`,
       `<${uri}> <${COGT}sequencePos> "${Math.trunc(t.sequencePos)}"^^<${XSD}integer> .`,
       `<${uri}> <${COGT}agentId> "${escapeLiteral(this.agentId)}" .`,
+      `<${uri}> <${PENDING}> "true"^^<${XSD}boolean> .`,
     ];
     if (t.errorClass) lines.push(`<${uri}> <${COGT}errorClass> "${escapeLiteral(t.errorClass)}" .`);
     if (t.forGoal) lines.push(`<${uri}> <${COGT}forGoal> <${t.forGoal}> .`);
@@ -631,9 +663,29 @@ export class ProceduralMemory {
    */
   async consolidate(
     window: { since: Date; until: Date },
-    opts: { sinceExclusive?: boolean } = {},
+    opts: { sinceExclusive?: boolean; pending?: boolean } = {},
   ): Promise<ConsolidationReport> {
-    const traces = await this.readTraces(window, opts.sinceExclusive === true);
+    const ops: string[] = [];
+    const report = await this.collectConsolidation(window, opts, ops);
+    // The aggregate writes of the window go out as one update request.
+    if (ops.length > 0) await this.triplestore.update(ops.join(' ;\n'));
+    return report;
+  }
+
+  /**
+   * Reads the traces of the window and appends every write of the aggregation
+   * to `ops` (SPARQL Update operations, in execution order); nothing is written
+   * here. Buffering is safe because each skill IRI and each sequence-skill IRI
+   * is read at most once per run, and before any write of the run: the traces
+   * are grouped by the final IRI (not by the raw tool name, which `slug` can
+   * map to the same IRI), so no read can depend on a write of an earlier group.
+   */
+  private async collectConsolidation(
+    window: { since: Date; until: Date },
+    opts: { sinceExclusive?: boolean; pending?: boolean },
+    ops: string[],
+  ): Promise<ConsolidationReport> {
+    const traces = await this.readTraces(window, opts.sinceExclusive === true, opts.pending === true);
     const report: ConsolidationReport = {
       since: window.since.toISOString(),
       until: window.until.toISOString(),
@@ -652,27 +704,59 @@ export class ProceduralMemory {
       arr.push(tr);
       groups.set(key, arr);
     }
+    // Groups whose names map to one skill IRI are merged into one row. Its
+    // tool name and goal type are those of the group reached last (the state a
+    // sequence of upserts ended in); its trace ring and duration window are
+    // built from the merged rows.
+    const bySkill = new Map<string, { toolName: string; forGoalType?: string; rows: TraceHit[] }>();
     for (const [, rows] of groups) {
-      await this.upsertSkill(rows);
+      const { toolName, forGoalType } = rows[0];
+      const uri = this.skillUri(toolName, forGoalType);
+      const merged = bySkill.get(uri);
+      if (merged) {
+        merged.toolName = toolName;
+        merged.forGoalType = forGoalType;
+        merged.rows.push(...rows);
+      } else {
+        bySkill.set(uri, { toolName, forGoalType, rows: [...rows] });
+      }
+    }
+    for (const [uri, g] of bySkill) {
+      await this.upsertSkill(uri, g.toolName, g.forGoalType, g.rows, ops);
       report.skillsUpserted++;
     }
 
     // --- Sequence detection (conservative). ---
-    const seq = await this.detectSequences(traces);
+    const seq = await this.detectSequences(traces, ops);
     report.sequenceSkillsCreated = seq.created;
     report.sequenceSkillsReinforced = seq.reinforced;
+    this.clearPendingOps(traces, ops);
     return report;
+  }
+
+  /** Append the removal of the pending marker of the traces just counted to `ops`. */
+  private clearPendingOps(traces: TraceHit[], ops: string[]): void {
+    const graph = this.graphUri();
+    const marked = traces.filter((t) => t.awaitingConsolidation).map((t) => `<${t.uri}>`);
+    for (let i = 0; i < marked.length; i += 200) {
+      ops.push(`
+        DELETE { GRAPH <${graph}> { ?t <${PENDING}> ?m } }
+        WHERE  { GRAPH <${graph}> { ?t <${PENDING}> ?m } VALUES ?t { ${marked.slice(i, i + 200).join(' ')} } }`);
+    }
   }
 
   // ---------------------------------------------------------------------------
   // Skill upsert
   // ---------------------------------------------------------------------------
 
-  private async upsertSkill(rows: TraceHit[]): Promise<void> {
+  private async upsertSkill(
+    uri: string,
+    toolName: string,
+    forGoalType: string | undefined,
+    rows: TraceHit[],
+    ops: string[],
+  ): Promise<void> {
     const graph = this.graphUri();
-    const toolName = rows[0].toolName;
-    const forGoalType = rows[0].forGoalType;
-    const uri = this.skillUri(toolName, forGoalType);
     const prev = await this.readOneSkill(uri);
 
     const newSuccess = rows.filter((r) => r.outcome === 'success').length;
@@ -742,7 +826,7 @@ export class ProceduralMemory {
       .slice(0, 10);
 
     // Replace the whole skill row, then re-insert.
-    await this.triplestore.update(`
+    ops.push(`
       DELETE { GRAPH <${graph}> { <${uri}> ?p ?o } }
       WHERE  { GRAPH <${graph}> { <${uri}> ?p ?o } }`);
 
@@ -767,7 +851,7 @@ export class ProceduralMemory {
       lines.push(`<${uri}> <${COGT}typicalArgPattern> "${escapeLiteral(typicalArgPattern)}" .`);
     for (const tr of keepTraces) lines.push(`<${uri}> <${COGT}hasTrace> <${tr.uri}> .`);
 
-    await this.triplestore.update(`INSERT DATA { GRAPH <${graph}> {\n${lines.join('\n')}\n} }`);
+    ops.push(`INSERT DATA { GRAPH <${graph}> {\n${lines.join('\n')}\n} }`);
   }
 
   // ---------------------------------------------------------------------------
@@ -778,6 +862,7 @@ export class ProceduralMemory {
 
   private async detectSequences(
     traces: TraceHit[],
+    ops: string[],
   ): Promise<{ created: number; reinforced: number }> {
     // Group by cycle; build the ordered tool signature for cycles with ≥2 tools.
     const byCycle = new Map<string, TraceHit[]>();
@@ -790,6 +875,7 @@ export class ProceduralMemory {
 
     // Count (forGoalType, signature) occurrences and gather per-pattern stats.
     interface PatternAgg {
+      uri: string;
       forGoalType?: string;
       tools: string[];
       cycles: number;
@@ -805,10 +891,13 @@ export class ProceduralMemory {
       if (tools.length < 2) continue;
       const forGoalType = ordered[0].forGoalType;
       const sig = tools.join('>');
-      const key = `${forGoalType ?? ''}\u0000${sig}`;
+      // Keyed by the final sequence-skill IRI, so patterns that `slug` maps to
+      // one IRI are summed into one aggregate (the first pattern's tools and
+      // goal type are kept) and each IRI is read once.
+      const key = this.seqUri(forGoalType, sig);
       const agg =
         patterns.get(key) ??
-        ({ forGoalType, tools, cycles: 0, satisfiedCycles: 0, okCycles: 0 } as PatternAgg);
+        ({ uri: key, forGoalType, tools, cycles: 0, satisfiedCycles: 0, okCycles: 0 } as PatternAgg);
       agg.cycles++;
       if (ordered.every((r) => r.outcome === 'success')) agg.okCycles++;
       if (ordered.some((r) => r.userSatisfied === true)) agg.satisfiedCycles++;
@@ -818,14 +907,13 @@ export class ProceduralMemory {
     let created = 0;
     let reinforced = 0;
     for (const [, agg] of patterns) {
-      const sig = agg.tools.join('>');
-      const uri = this.seqUri(agg.forGoalType, sig);
+      const uri = agg.uri;
       const existing = await this.readOneSequenceSkill(uri);
       if (existing) {
-        await this.reinforceSequenceSkill(uri, existing, agg.cycles, agg.okCycles, agg.satisfiedCycles);
+        await this.reinforceSequenceSkill(uri, existing, agg.cycles, agg.okCycles, agg.satisfiedCycles, ops);
         reinforced++;
       } else if (agg.cycles >= this.SEQ_MIN_CYCLES) {
-        await this.mintSequenceSkill(uri, agg.forGoalType, agg.tools, agg.cycles, agg.okCycles, agg.satisfiedCycles);
+        await this.mintSequenceSkill(uri, agg.forGoalType, agg.tools, agg.cycles, agg.okCycles, agg.satisfiedCycles, ops);
         created++;
       }
     }
@@ -839,6 +927,7 @@ export class ProceduralMemory {
     cycles: number,
     okCycles: number,
     satisfiedCycles: number,
+    ops: string[],
   ): Promise<void> {
     const graph = this.graphUri();
     const label = tools.join('_');
@@ -860,7 +949,7 @@ export class ProceduralMemory {
       lines.push(`<${stepUri}> <${COGT}stepIndex> "${i + 1}"^^<${XSD}integer> .`);
       lines.push(`<${stepUri}> <${COGT}toolName> "${escapeLiteral(tool)}" .`);
     });
-    await this.triplestore.update(`INSERT DATA { GRAPH <${graph}> {\n${lines.join('\n')}\n} }`);
+    ops.push(`INSERT DATA { GRAPH <${graph}> {\n${lines.join('\n')}\n} }`);
   }
 
   private async reinforceSequenceSkill(
@@ -869,6 +958,7 @@ export class ProceduralMemory {
     cycles: number,
     okCycles: number,
     satisfiedCycles: number,
+    ops: string[],
   ): Promise<void> {
     const graph = this.graphUri();
     const successCount = existing.successCount + okCycles;
@@ -885,12 +975,10 @@ export class ProceduralMemory {
       ['successRate', `"${successRate.toFixed(4)}"^^<${XSD}decimal>`],
       ['satisfactionRate', `"${satisfactionRate.toFixed(4)}"^^<${XSD}decimal>`],
     ] as const) {
-      await this.triplestore.update(`
+      ops.push(`
         DELETE { GRAPH <${graph}> { <${uri}> <${COGT}${pred}> ?o } }
         WHERE  { GRAPH <${graph}> { <${uri}> <${COGT}${pred}> ?o } }`);
-      await this.triplestore.update(
-        `INSERT DATA { GRAPH <${graph}> { <${uri}> <${COGT}${pred}> ${val} . } }`,
-      );
+      ops.push(`INSERT DATA { GRAPH <${graph}> { <${uri}> <${COGT}${pred}> ${val} . } }`);
     }
   }
 
@@ -901,11 +989,12 @@ export class ProceduralMemory {
   private async readTraces(
     window: { since: Date; until: Date },
     sinceExclusive = false,
+    pendingCounts = false,
   ): Promise<TraceHit[]> {
     const graph = this.graphUri();
     const res = await this.triplestore.query(`
       SELECT ?t ?traceId ?toolName ?hash ?brief ?when ?dur ?outcome ?errorClass
-             ?forGoal ?forGoalType ?cycleId ?sessionId ?seqPos ?sat ?satW ?user
+             ?forGoal ?forGoalType ?cycleId ?sessionId ?seqPos ?sat ?satW ?user ?pending
       WHERE {
         GRAPH <${graph}> {
           ?t a <${COGT}SkillTrace> ;
@@ -925,6 +1014,7 @@ export class ProceduralMemory {
           OPTIONAL { ?t <${COGT}userSatisfied> ?sat . }
           OPTIONAL { ?t <${COGT}satisfactionWeight> ?satW . }
           OPTIONAL { ?t <${COGT}forUser>       ?user . }
+          OPTIONAL { ?t <${PENDING}>           ?pending . }
         }
       }`);
     const since = window.since.getTime();
@@ -933,7 +1023,12 @@ export class ProceduralMemory {
     for (const r of res.bindings ?? []) {
       const when = r.when.value;
       const ts = Date.parse(when);
-      if (ts < since || ts > until || (sinceExclusive && ts === since)) continue;
+      const pending = r.pending !== undefined;
+      // A marked trace is counted by the first run that reaches its start time,
+      // however old; an unmarked one only inside the time window.
+      if (pendingCounts && pending) {
+        if (ts > until) continue;
+      } else if (ts < since || ts > until || (sinceExclusive && ts === since)) continue;
       const hit: TraceHit = {
         uri: r.t.value,
         traceId: r.traceId.value,
@@ -953,6 +1048,7 @@ export class ProceduralMemory {
       if (r.sat) hit.userSatisfied = r.sat.value === 'true';
       if (r.satW && Number.isFinite(Number(r.satW.value))) hit.satisfactionWeight = Number(r.satW.value);
       if (r.user) hit.forUser = r.user.value;
+      if (pending) hit.awaitingConsolidation = true;
       out.push(hit);
     }
     return out;
