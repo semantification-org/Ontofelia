@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With the reasoning gate set, a superseding write (a new value for a functional property) now consults the gate before it runs the reasoner instead of always waiting for a reasoner run; the derivations of the old value may then remain until the next catch-up, which rebuilds the inferred graphs. See `docs/reasoning-gate.md`.
 - New config and auth token files are created with mode 0600 regardless of the umask, and `saveConfig` writes atomically (temporary file, fsync, rename) like single-field updates; an existing config keeps its mode, and an older, more permissive `auth.json` is narrowed to 0600 on its next write.
 - **A malformed `channels.telegram.ownerId` no longer makes every approved Telegram user the owner.** A configured but malformed owner id now fails closed: approved senders get their own identity without owner rights, proactive owner notifications find no target, and the gateway warns once. An unset owner id (missing, null or blank) still means legacy mode.
+- The semantic-memory tests now run in one per-run temporary root that is always removed, so a test run no longer leaves hundreds of directories in the system temp directory.
 
 ## [0.1.0] - 2026-11-20
 
@@ -51,7 +52,6 @@ Rust toolchain.
 - The README now states that the evaluation pilot gave Ontofelia pre-parsed facts, so the LLM parser was not in the measured path.
 
 ### Fixed
-- The semantic-memory tests now run in one per-run temporary root that is always removed, so a test run no longer leaves hundreds of directories in the system temp directory.
 - **An approved ontology proposal now takes effect.** Approving a proposal, rolling back and starting the gateway load the active ontology version into the graph `urn:<agent>:ontology`; before, the version only existed as a file and no reader saw it, so a declared `owl:FunctionalProperty` never changed belief revision. The functional-property check, the label lookup, the parser context, conflict detection and `ontology_inspect` read the graph. See `docs/knowledge-graph-concept.md`.
 - `ontology_propose` with `autoApprove` no longer approves for every caller: it takes the verified owner in a live conversation; for anyone else the proposal stays pending and the tool result says so.
 - The Oxigraph adapter's `deleteGraph` no longer fails for a graph that does not exist.
