@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   OxigraphAdapter, EpisodicMemory, KnowledgeEngine, GraphRegistry, GraphUriResolver,
@@ -25,7 +27,7 @@ const hoursAgo = (h: number) => new Date(NOW - h * 3_600_000);
 async function makeStore(): Promise<TriplestoreAdapter> {
   const store = new OxigraphAdapter();
   await store.initialize({
-    backend: 'oxigraph', type: 'embedded', dataDir: `/tmp/compr-unit-${Math.random().toString(16).slice(2)}`, port: 0, endpoint: '',
+    backend: 'oxigraph', type: 'embedded', dataDir: join(tmpdir(), `compr-unit-${Math.random().toString(16).slice(2)}`), port: 0, endpoint: '',
   });
   return store;
 }

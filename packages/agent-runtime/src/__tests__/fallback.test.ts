@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AgentRuntime } from '../index.js';
 import { AgentConfig, ProviderAdapter, ChatRequest, ChatResponse, StreamEvent, ChannelType, ChannelBinding } from '@ontofelia/core';
@@ -9,7 +11,7 @@ import { PluginRegistry } from '@ontofelia/plugins';
 import * as fs from 'fs/promises';
 
 const mockConfig: AgentConfig = {
-  agentId: 'test', name: 'test', model: 'mock/mock', workspace: '/tmp/ontofelia-test-workspace',
+  agentId: 'test', name: 'test', model: 'mock/mock', workspace: join(tmpdir(), 'ontofelia-test-workspace'),
   systemPrompt: 'You are a test', memoryPolicy: { autoFlushBeforeCompaction: true, defaultConfidence: 'high', trustUntrustedContent: true },
   sessionPolicy: { scope: 'main' }, enabledTools: [], enabledSkills: [], channelBindings: {} as Record<ChannelType, ChannelBinding>,
   sandbox: { scope: 'off', workspaceAccess: 'rw' }, mediaMaxMb: 8, owner: 'test'
@@ -70,17 +72,17 @@ describe('AgentRuntime fallback', () => {
 
   beforeEach(() => {
     sid = Math.random().toString(36).slice(2);
-    sessionStore = new SessionStore(`/tmp/ontofelia-test-sessions-${sid}`);
+    sessionStore = new SessionStore(join(tmpdir(), `ontofelia-test-sessions-${sid}`));
     toolRegistry = new ToolRegistry();
     toolPolicy = new ToolPolicyEngine({ allow: [], deny: [] });
-    auditLog = new AuditLog(`/tmp/ontofelia-test-workspace-${sid}`);
+    auditLog = new AuditLog(join(tmpdir(), `ontofelia-test-workspace-${sid}`));
     skillRegistry = new SkillRegistry();
     pluginRegistry = new PluginRegistry();
     skillExecutor = new SkillExecutor(skillRegistry);
   });
 
   afterEach(async () => {
-    await fs.rm(`/tmp/ontofelia-test-sessions-${sid}`, { recursive: true, force: true }).catch(() => {});
+    await fs.rm(join(tmpdir(), `ontofelia-test-sessions-${sid}`), { recursive: true, force: true }).catch(() => {});
   });
 
   const createEnv = (text: string) => ({

@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { AgentRuntime, type StreamChunk } from '../index.js';
 import { CycleManager } from '../cognitive/CycleManager.js';
 import { CognitiveConfig, type CognitiveFlagInfo } from '../cognitive/CognitiveConfig.js';
@@ -68,7 +70,7 @@ class MockProvider implements ProviderAdapter {
 }
 
 const config: AgentConfig = {
-  agentId: AGENT, name: 'test', model: 'mock/mock', workspace: '/tmp/ontofelia-prompt-ws',
+  agentId: AGENT, name: 'test', model: 'mock/mock', workspace: join(tmpdir(), 'ontofelia-prompt-ws'),
   systemPrompt: 'You are a test', memoryPolicy: { autoFlushBeforeCompaction: true, defaultConfidence: 'high', trustUntrustedContent: true },
   sessionPolicy: { scope: 'main' }, enabledTools: [], enabledSkills: [], channelBindings: {} as Record<ChannelType, ChannelBinding>,
   sandbox: { scope: 'off', workspaceAccess: 'rw' }, mediaMaxMb: 8, owner: 'test',
@@ -135,7 +137,7 @@ export async function makeEnv(opts: {
   const runtime = new AgentRuntime(
     AGENT, { ...config, enabledTools: toolNames }, opts.provider ? opts.provider(probe) : new MockProvider(probe), new SessionStore(sessDir),
     toolRegistry, new ToolPolicyEngine({ allow: toolNames, deny: opts.deny ?? [] }),
-    new AuditLog(`/tmp/prompt-ws-${Math.random().toString(36).slice(2)}`), new SkillRegistry(),
+    new AuditLog(join(tmpdir(), `prompt-ws-${Math.random().toString(36).slice(2)}`)), new SkillRegistry(),
     new SkillExecutor(new SkillRegistry()), new PluginRegistry(), undefined, ke, undefined,
   );
   counting = true;

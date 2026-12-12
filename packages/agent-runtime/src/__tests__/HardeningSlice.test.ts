@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, afterEach } from 'vitest';
 import { createHmac } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -219,7 +221,7 @@ describe('item 3: the churn warning on a streamed turn', () => {
 async function memStore(): Promise<TriplestoreAdapter> {
   const store = new OxigraphAdapter();
   await store.initialize({
-    backend: 'oxigraph', type: 'embedded', dataDir: `/tmp/hardening-${process.pid}-${Math.random().toString(16).slice(2)}`, port: 0, endpoint: '',
+    backend: 'oxigraph', type: 'embedded', dataDir: join(tmpdir(), `hardening-${process.pid}-${Math.random().toString(16).slice(2)}`), port: 0, endpoint: '',
   });
   return store;
 }

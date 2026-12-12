@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { AgentRuntime } from '../index.js';
 import { INITIATIVE_ALLOWED_TOOLS } from '../initiativeTools.js';
@@ -27,7 +29,7 @@ const COGT = 'urn:shared:ontology#cog/';
 const HOUR = 3_600_000;
 
 const mockConfig: AgentConfig = {
-  agentId: AGENT, name: 'test', model: 'mock/mock', workspace: '/tmp/ontofelia-gsr-ws',
+  agentId: AGENT, name: 'test', model: 'mock/mock', workspace: join(tmpdir(), 'ontofelia-gsr-ws'),
   systemPrompt: 'You are a test', memoryPolicy: { autoFlushBeforeCompaction: true, defaultConfidence: 'high', trustUntrustedContent: true },
   sessionPolicy: { scope: 'main' }, enabledTools: [], enabledSkills: [], channelBindings: {} as Record<ChannelType, ChannelBinding>,
   sandbox: { scope: 'off', workspaceAccess: 'rw' }, mediaMaxMb: 8, owner: 'test',
@@ -133,7 +135,7 @@ describe('/goals and list_goals agree with the GoalStack', () => {
     runtime = new AgentRuntime(
       AGENT, mockConfig, new StubProvider(), sessionStore,
       registry, new ToolPolicyEngine({ allow: [], deny: [] }),
-      new AuditLog(`/tmp/gsr-ws-${sid}`), new SkillRegistry(),
+      new AuditLog(join(tmpdir(), `gsr-ws-${sid}`)), new SkillRegistry(),
       new SkillExecutor(new SkillRegistry()), new PluginRegistry(), undefined, ke, undefined,
     );
     tool = new ListGoalsTool({ openGoals: ({ sessionId }) => runtime.openGoalSummaries(sessionId) });

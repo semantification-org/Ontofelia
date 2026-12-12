@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, afterEach } from 'vitest';
 import {
   AGENT, COGT, OWNER, ALICE, makeEnv, send, stream, cleanup, rows, hoursAgo, type Env, type Probe, type Sender,
@@ -227,7 +229,7 @@ describe('the churn warning', () => {
 describe('the churn hook of the cycle manager', () => {
   async function makeStore(): Promise<TriplestoreAdapter> {
     const store = new OxigraphAdapter();
-    await store.initialize({ backend: 'oxigraph', type: 'embedded', dataDir: `/tmp/meta-churn-${process.pid}-${Math.random().toString(16).slice(2)}`, port: 0, endpoint: '' });
+    await store.initialize({ backend: 'oxigraph', type: 'embedded', dataDir: join(tmpdir(), `meta-churn-${process.pid}-${Math.random().toString(16).slice(2)}`), port: 0, endpoint: '' });
     return store;
   }
   const envelope = (): MessageEnvelope => ({

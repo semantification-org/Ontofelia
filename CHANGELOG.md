@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With the reasoning gate set, a superseding write (a new value for a functional property) now consults the gate before it runs the reasoner instead of always waiting for a reasoner run; the derivations of the old value may then remain until the next catch-up, which rebuilds the inferred graphs. See `docs/reasoning-gate.md`.
 - New config and auth token files are created with mode 0600 regardless of the umask, and `saveConfig` writes atomically (temporary file, fsync, rename) like single-field updates; an existing config keeps its mode, and an older, more permissive `auth.json` is narrowed to 0600 on its next write.
 - **A malformed `channels.telegram.ownerId` no longer makes every approved Telegram user the owner.** A configured but malformed owner id now fails closed: approved senders get their own identity without owner rights, proactive owner notifications find no target, and the gateway warns once. An unset owner id (missing, null or blank) still means legacy mode.
+- agent-runtime tests run in a per-run temp root that is always removed and no longer leave directories in the system temp directory.
 
 ## [0.1.0] - 2026-11-20
 
