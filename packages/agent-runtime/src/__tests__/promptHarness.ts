@@ -91,6 +91,16 @@ export const setFlag = (cfg: CognitiveConfig, name: string, on = true) => cfg.se
 
 export const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
 
+/**
+ * One workspace per test file (each file loads this module afresh). The envs of a file share it, as they did
+ * with the fixed path: initialize() writes the bootstrap files into it, and a test that compares prompts across
+ * envs needs them to see the same files. Files do not share it, so one file's initialize() cannot change
+ * another file's prompts. It lies in the per-run temp root, which the global setup removes.
+ */
+let workspacePromise: Promise<string> | undefined;
+const sharedWorkspace = (): Promise<string> =>
+  (workspacePromise ??= fs.mkdtemp(join(tmpdir(), 'ontofelia-prompt-ws-')));
+
 export async function makeEnv(opts: {
   /** Flag names to switch on (besides nothing). */
   flags?: string[];
@@ -104,6 +114,7 @@ export async function makeEnv(opts: {
 } = {}): Promise<Env> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'prompt-store-'));
   const sessDir = await fs.mkdtemp(path.join(os.tmpdir(), 'prompt-sess-'));
+  const ws = await sharedWorkspace();
   const raw = new OxigraphAdapter();
   await raw.initialize({ backend: 'oxigraph', type: 'embedded', dataDir: dir, port: 0, endpoint: '' });
   const updates: string[] = [];
@@ -135,7 +146,7 @@ export async function makeEnv(opts: {
   }
   const toolNames = (opts.tools ?? []).map((t) => t.name);
   const runtime = new AgentRuntime(
-    AGENT, { ...config, enabledTools: toolNames }, opts.provider ? opts.provider(probe) : new MockProvider(probe), new SessionStore(sessDir),
+    AGENT, { ...config, workspace: ws, enabledTools: toolNames }, opts.provider ? opts.provider(probe) : new MockProvider(probe), new SessionStore(sessDir),
     toolRegistry, new ToolPolicyEngine({ allow: toolNames, deny: opts.deny ?? [] }),
     new AuditLog(join(tmpdir(), `prompt-ws-${Math.random().toString(36).slice(2)}`)), new SkillRegistry(),
     new SkillExecutor(new SkillRegistry()), new PluginRegistry(), undefined, ke, undefined,
