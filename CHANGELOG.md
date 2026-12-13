@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- tools tests run in a per-run temp root that is always removed and no longer leave directories in the system temp directory.
+
 ## [0.1.0] - 2026-12-10
 
 First tagged release since the initial publication. Release binaries of the native reasoner
