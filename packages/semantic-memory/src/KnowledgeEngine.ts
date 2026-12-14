@@ -1169,21 +1169,25 @@ export class KnowledgeEngine {
     agentId: string,
     context?: FactContext,
   ): Promise<{ subjectUri: string; predicateUri: string; objectClause: string }> {
-    // Use the canonical subject URI when context is available, so the check
-    // targets the SAME node storeFact() will actually write to (user node,
-    // agent entity, or slug) — see canonicalSubjectUri (#1035 M3).
-    const subjectUri = (context && this.canonicalSubjectUri(fact, context))
-      || this.toEntityUri(fact.subject);
+    const isLiteral = fact.objectType === 'literal' || !fact.objectType;
+    if (context) {
+      // With a context the check names exactly the terms a first write would
+      // (user node, agent entity, label match or slug; resolved predicate and
+      // object), so it targets the node storeFact() actually writes to.
+      const terms = await this.lookupFactTerms(fact, context);
+      return {
+        subjectUri: terms.subjectUri,
+        predicateUri: terms.predicateUri,
+        objectClause: isLiteral ? sparqlStringLiteral(fact.object) : sparqlIri(terms.objectUri),
+      };
+    }
+    const subjectUri = this.toEntityUri(fact.subject);
     const predicateUri =
       (await this.findPropertyByLabel(fact.predicate, agentId)) ??
       this.toPropertyUri(fact.predicate);
-
-    let objectClause: string;
-    if (fact.objectType === 'literal' || !fact.objectType) {
-      objectClause = sparqlStringLiteral(fact.object);
-    } else {
-      objectClause = sparqlIri(this.toEntityUri(fact.object));
-    }
+    const objectClause = isLiteral
+      ? sparqlStringLiteral(fact.object)
+      : sparqlIri(this.toEntityUri(fact.object));
     return { subjectUri, predicateUri, objectClause };
   }
 

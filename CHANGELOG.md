@@ -27,6 +27,7 @@ Rust toolchain.
 - The README now states that the evaluation pilot gave Ontofelia pre-parsed facts, so the LLM parser was not in the measured path.
 
 ### Fixed
+- Storing the same fact twice now detects the duplicate (and records the re-assertion) when its subject or object is an existing entity found by its label; the duplicate check resolves both exactly like the first write.
 - With the default (non-awaited) persist, a message arriving while the previous turn's episodes were still queued forked the episode `precededBy` chain; the inbound episode is now appended behind the queued writes, so a session keeps one linear chain.
 - A closing cue ("passt", "stop") now closes the goal the previous turn worked on, not the newest goal when the previous turn continued an older one; after a restart it still closes the newest open goal.
 - SIGTERM and SIGINT now flush every agent's queued cognitive writes before the triplestore stops, in `gateway start --foreground`, `gateway restart` and `gateway run` (which had no signal handler at all); the wait stays bounded.
