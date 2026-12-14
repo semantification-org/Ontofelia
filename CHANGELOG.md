@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Storing the same fact twice now detects the duplicate (and records the re-assertion) when its subject or object is an existing entity found by its label; the duplicate check resolves both exactly like the first write.
 - The semantic-memory tests now run in one per-run temporary root that is always removed, so a test run no longer leaves hundreds of directories in the system temp directory.
 - agent-runtime tests run in a per-run temp root that is always removed and no longer leave directories in the system temp directory.
+- tools tests run in a per-run temp root that is always removed and no longer leave directories in the system temp directory.
 
 ## [0.1.0] - 2026-12-10
 
