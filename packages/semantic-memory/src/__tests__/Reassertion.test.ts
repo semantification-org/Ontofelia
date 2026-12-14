@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { rm } from 'node:fs/promises';
 import type { TriplestoreAdapter } from '@ontofelia/core';
 import { createOxigraphTestAdapter } from './helpers/oxigraphTestAdapter.js';
@@ -39,7 +41,7 @@ describe('re-assertion of an existing triple', () => {
   let engine: KnowledgeEngine;
 
   beforeEach(async () => {
-    dir = `/tmp/reassert-test-${Math.random().toString(16).slice(2)}`;
+    dir = join(tmpdir(), `reassert-test-${Math.random().toString(16).slice(2)}`);
     store = createOxigraphTestAdapter();
     await store.initialize({ backend: 'oxigraph', type: 'embedded', dataDir: dir, port: 0, endpoint: '' });
     engine = new KnowledgeEngine(store, undefined, GraphRegistry.create([AGENT]));

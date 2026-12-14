@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { TriplestoreAdapter } from '@ontofelia/core';
 import { createOxigraphTestAdapter } from './helpers/oxigraphTestAdapter.js';
 import { EpisodicMemory } from '../cognitive/EpisodicMemory.js';
@@ -15,7 +17,7 @@ async function makeStore(): Promise<TriplestoreAdapter> {
   await store.initialize({
     backend: 'oxigraph',
     type: 'embedded',
-    dataDir: `/tmp/ep-test-${Math.random().toString(16).slice(2)}`,
+    dataDir: join(tmpdir(), `ep-test-${Math.random().toString(16).slice(2)}`),
     port: 0,
     endpoint: '',
   });
