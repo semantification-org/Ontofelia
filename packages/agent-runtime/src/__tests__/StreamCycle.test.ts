@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { AgentRuntime, type StreamChunk } from '../index.js';
 import { CycleManager } from '../cognitive/CycleManager.js';
@@ -59,7 +61,7 @@ const toolRound = (name: string, args: object): StreamEvent[] => [
 ];
 
 const config: AgentConfig = {
-  agentId: AGENT, name: 'test', model: 'mock/mock', workspace: '/tmp/ontofelia-streamcycle-ws',
+  agentId: AGENT, name: 'test', model: 'mock/mock', workspace: join(tmpdir(), 'ontofelia-streamcycle-ws'),
   systemPrompt: 'You are a test', memoryPolicy: { autoFlushBeforeCompaction: true, defaultConfidence: 'high', trustUntrustedContent: true },
   sessionPolicy: { scope: 'main' }, enabledTools: ['arm_goal'], enabledSkills: [], channelBindings: {} as Record<ChannelType, ChannelBinding>,
   sandbox: { scope: 'off', workspaceAccess: 'rw' }, mediaMaxMb: 8, owner: 'test',
@@ -89,7 +91,7 @@ describe('streamed turns and the cognitive cycle', () => {
     const runtime = new AgentRuntime(
       AGENT, config, provider, new SessionStore(sessDir),
       toolRegistry, new ToolPolicyEngine({ allow: [], deny: [] }),
-      new AuditLog(`/tmp/streamcycle-ws-${sid}`), new SkillRegistry(),
+      new AuditLog(join(tmpdir(), `streamcycle-ws-${sid}`)), new SkillRegistry(),
       new SkillExecutor(new SkillRegistry()), new PluginRegistry(), undefined, ke, undefined,
     );
     toolRegistry.register(new ArmGoalTool({
@@ -265,7 +267,7 @@ describe('CycleManager.runCycleStream', () => {
   let errors: unknown[];
   beforeEach(async () => {
     store = new OxigraphAdapter();
-    await store.initialize({ backend: 'oxigraph', type: 'embedded', dataDir: `/tmp/cms-test-${Math.random().toString(16).slice(2)}`, port: 0, endpoint: '' });
+    await store.initialize({ backend: 'oxigraph', type: 'embedded', dataDir: join(tmpdir(), `cms-test-${Math.random().toString(16).slice(2)}`), port: 0, endpoint: '' });
     errors = [];
     cm = new CycleManager(store, GraphRegistry.create([AG]), AG, (e) => errors.push(e), { awaitPersist: true });
   });

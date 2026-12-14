@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { AgentRuntime } from '../index.js';
 import { AgentConfig, ProviderAdapter, ChatRequest, ChatResponse, StreamEvent, ChannelType, ChannelBinding } from '@ontofelia/core';
@@ -11,7 +13,7 @@ const mockConfig: AgentConfig = {
   agentId: 'test',
   name: 'test',
   model: 'mock/mock',
-  workspace: '/tmp/ontofelia-test-workspace',
+  workspace: join(tmpdir(), 'ontofelia-test-workspace'),
   systemPrompt: 'You are a test',
   memoryPolicy: { autoFlushBeforeCompaction: true, defaultConfidence: 'high', trustUntrustedContent: true },
   sessionPolicy: { scope: 'main' },
@@ -45,10 +47,10 @@ class DummyProvider implements ProviderAdapter {
 describe('agent-runtime', () => {
   it('AgentRuntime initializes', async () => {
     const id = Math.random().toString(36).slice(2);
-    const sessionStore = new SessionStore(`/tmp/ontofelia-test-sessions-${id}`);
+    const sessionStore = new SessionStore(join(tmpdir(), `ontofelia-test-sessions-${id}`));
     const toolRegistry = new ToolRegistry();
     const toolPolicy = new ToolPolicyEngine({ allow: [], deny: [] });
-    const auditLog = new AuditLog(`/tmp/ontofelia-test-workspace-${id}`);
+    const auditLog = new AuditLog(join(tmpdir(), `ontofelia-test-workspace-${id}`));
     const skillRegistry = new SkillRegistry();
     const pluginRegistry = new PluginRegistry();
     const skillExecutor = new SkillExecutor(skillRegistry);
@@ -58,10 +60,10 @@ describe('agent-runtime', () => {
 
   it('AgentRuntime /new command creates a new session', async () => {
     const id = Math.random().toString(36).slice(2);
-    const sessionStore = new SessionStore(`/tmp/ontofelia-test-sessions-${id}`);
+    const sessionStore = new SessionStore(join(tmpdir(), `ontofelia-test-sessions-${id}`));
     const toolRegistry = new ToolRegistry();
     const toolPolicy = new ToolPolicyEngine({ allow: [], deny: [] });
-    const auditLog = new AuditLog(`/tmp/ontofelia-test-workspace-${id}`);
+    const auditLog = new AuditLog(join(tmpdir(), `ontofelia-test-workspace-${id}`));
     const skillRegistry = new SkillRegistry();
     const pluginRegistry = new PluginRegistry();
     const skillExecutor = new SkillExecutor(skillRegistry);

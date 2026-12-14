@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { AgentRuntime } from '../index.js';
 import { CognitiveConfig, COGNITIVE_FLAGS } from '../cognitive/CognitiveConfig.js';
@@ -25,7 +27,7 @@ const AGENT = 'ontofelia';
 const COGT = 'urn:shared:ontology#cog/';
 
 const mockConfig: AgentConfig = {
-  agentId: AGENT, name: 'test', model: 'mock/mock', workspace: '/tmp/ontofelia-cogflags-ws',
+  agentId: AGENT, name: 'test', model: 'mock/mock', workspace: join(tmpdir(), 'ontofelia-cogflags-ws'),
   systemPrompt: 'You are a test', memoryPolicy: { autoFlushBeforeCompaction: true, defaultConfidence: 'high', trustUntrustedContent: true },
   sessionPolicy: { scope: 'main' }, enabledTools: [], enabledSkills: [], channelBindings: {} as Record<ChannelType, ChannelBinding>,
   sandbox: { scope: 'off', workspaceAccess: 'rw' }, mediaMaxMb: 8, owner: 'test',
@@ -78,7 +80,7 @@ describe('/cog flags and /cog flag <name> on|off', () => {
     runtime = new AgentRuntime(
       AGENT, mockConfig, new StubProvider(), sessionStore,
       new ToolRegistry(), new ToolPolicyEngine({ allow: [], deny: [] }),
-      new AuditLog(`/tmp/cogflags-ws-${sid}`), new SkillRegistry(),
+      new AuditLog(join(tmpdir(), `cogflags-ws-${sid}`)), new SkillRegistry(),
       new SkillExecutor(new SkillRegistry()), new PluginRegistry(), undefined, ke, undefined,
     );
     cfg = new CognitiveConfig(store, AGENT);

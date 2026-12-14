@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { promises as fs } from 'fs';
 import * as path from 'path';
@@ -41,7 +43,7 @@ describe('global workspace projection has production callers', () => {
 
   it('WorkingMemory.globalWorkspace gives what the shared projection gives on the stored entries', async () => {
     const store = new OxigraphAdapter();
-    await store.initialize({ backend: 'oxigraph', type: 'embedded', dataDir: `/tmp/gw-test-${Math.random().toString(16).slice(2)}`, port: 0, endpoint: '' });
+    await store.initialize({ backend: 'oxigraph', type: 'embedded', dataDir: join(tmpdir(), `gw-test-${Math.random().toString(16).slice(2)}`), port: 0, endpoint: '' });
     const wm = new WorkingMemory(store, GraphRegistry.create(['ontofelia']), 'ontofelia', 'sGW', 'cGW', 'alice');
     await wm.write({ buffer: 'perceptionBuffer', entryKind: 'message-text', payload: 'hi', salience: 1 }, 'urn:phase');
     await wm.write({ buffer: 'selfBuffer', entryKind: 'constraint', payload: 'c', salience: 0.9 }, 'urn:phase');

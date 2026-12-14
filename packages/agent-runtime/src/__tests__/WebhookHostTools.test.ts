@@ -4,6 +4,8 @@
  * config). Without it the webhook is offered and runs no host tool; with it the
  * pre-existing allow-list rules apply. The flag is ignored on any other channel.
  */
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { AgentRuntime } from '../index.js';
 import {
@@ -18,7 +20,7 @@ import { PluginRegistry } from '@ontofelia/plugins';
 import * as fs from 'fs/promises';
 
 const mockConfig: AgentConfig = {
-  agentId: 'test', name: 'test', model: 'mock/mock', workspace: '/tmp/ontofelia-webhook-workspace',
+  agentId: 'test', name: 'test', model: 'mock/mock', workspace: join(tmpdir(), 'ontofelia-webhook-workspace'),
   systemPrompt: 'You are a test', memoryPolicy: { autoFlushBeforeCompaction: true, defaultConfidence: 'high', trustUntrustedContent: true },
   sessionPolicy: { scope: 'main' }, enabledTools: [], enabledSkills: [], channelBindings: {} as Record<ChannelType, ChannelBinding>,
   sandbox: { scope: 'off', workspaceAccess: 'rw' }, mediaMaxMb: 8, owner: 'test',
@@ -85,13 +87,13 @@ describe('host tools for a webhook', () => {
     for (const t of Object.values(tools)) registry.register(t.tool);
   });
   afterEach(async () => {
-    await fs.rm(`/tmp/ontofelia-webhook-sessions-${sid}`, { recursive: true, force: true }).catch(() => {});
+    await fs.rm(join(tmpdir(), `ontofelia-webhook-sessions-${sid}`), { recursive: true, force: true }).catch(() => {});
   });
 
   // fs_read is on the allow-list: with the flag the webhook runs it without an approval round trip.
   const runtimeFor = (provider: ProviderAdapter) => new AgentRuntime(
-    'test', mockConfig, provider, new SessionStore(`/tmp/ontofelia-webhook-sessions-${sid}`), registry,
-    new ToolPolicyEngine({ allow: ['fs_read', 'datetime'], deny: [] }), new AuditLog(`/tmp/ontofelia-webhook-workspace-${sid}`),
+    'test', mockConfig, provider, new SessionStore(join(tmpdir(), `ontofelia-webhook-sessions-${sid}`)), registry,
+    new ToolPolicyEngine({ allow: ['fs_read', 'datetime'], deny: [] }), new AuditLog(join(tmpdir(), `ontofelia-webhook-workspace-${sid}`)),
     new SkillRegistry(), new SkillExecutor(new SkillRegistry()), new PluginRegistry(),
   );
 
