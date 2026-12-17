@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { AgentRuntime, type StreamChunk } from '../index.js';
 import { CycleManager } from '../cognitive/CycleManager.js';
@@ -63,7 +65,7 @@ class MockProvider implements ProviderAdapter {
 }
 
 const config: AgentConfig = {
-  agentId: AGENT, name: 'test', model: 'mock/mock', workspace: '/tmp/ontofelia-comprehension-ws',
+  agentId: AGENT, name: 'test', model: 'mock/mock', workspace: join(tmpdir(), 'ontofelia-comprehension-ws'),
   systemPrompt: 'You are a test', memoryPolicy: { autoFlushBeforeCompaction: true, defaultConfidence: 'high', trustUntrustedContent: true },
   sessionPolicy: { scope: 'main' }, enabledTools: [], enabledSkills: [], channelBindings: {} as Record<ChannelType, ChannelBinding>,
   sandbox: { scope: 'off', workspaceAccess: 'rw' }, mediaMaxMb: 8, owner: 'test',
@@ -128,7 +130,7 @@ describe('Phase 2 recalls before the answer', () => {
     const runtime = new AgentRuntime(
       AGENT, config, new MockProvider(probe), new SessionStore(sessDir),
       new ToolRegistry(), new ToolPolicyEngine({ allow: [], deny: [] }),
-      new AuditLog(`/tmp/compr-ws-${Math.random().toString(36).slice(2)}`), new SkillRegistry(),
+      new AuditLog(join(tmpdir(), `compr-ws-${Math.random().toString(36).slice(2)}`)), new SkillRegistry(),
       new SkillExecutor(new SkillRegistry()), new PluginRegistry(), undefined, ke, undefined,
     );
     counting = true;

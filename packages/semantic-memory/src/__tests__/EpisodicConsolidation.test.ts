@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { rm } from 'node:fs/promises';
 import type { TriplestoreAdapter } from '@ontofelia/core';
 import { createOxigraphTestAdapter } from './helpers/oxigraphTestAdapter.js';
@@ -32,7 +34,7 @@ describe('EpisodicConsolidation', () => {
   let n = 0;
 
   beforeEach(async () => {
-    dir = `/tmp/ep-consol-test-${Math.random().toString(16).slice(2)}`;
+    dir = join(tmpdir(), `ep-consol-test-${Math.random().toString(16).slice(2)}`);
     store = createOxigraphTestAdapter();
     await store.initialize({ backend: 'oxigraph', type: 'embedded', dataDir: dir, port: 0, endpoint: '' });
     engine = new KnowledgeEngine(store, undefined, GraphRegistry.create([AGENT]));

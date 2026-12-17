@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { AgentRuntime } from '../index.js';
 import { CycleManager } from '../cognitive/CycleManager.js';
@@ -320,7 +322,7 @@ describe('cognitive per-user privacy (runtime level)', () => {
     async *chatStream(r: ChatRequest): AsyncIterable<StreamEvent> { yield { type: 'done', response: await this.chat(r) }; }
   }
   const config: AgentConfig = {
-    agentId: AGENT, name: 'test', model: 'mock/mock', workspace: '/tmp/ontofelia-cogpriv-ws',
+    agentId: AGENT, name: 'test', model: 'mock/mock', workspace: join(tmpdir(), 'ontofelia-cogpriv-ws'),
     systemPrompt: 'You are a test', memoryPolicy: { autoFlushBeforeCompaction: true, defaultConfidence: 'high', trustUntrustedContent: true },
     sessionPolicy: { scope: 'main' }, enabledTools: [], enabledSkills: [], channelBindings: {} as Record<ChannelType, ChannelBinding>,
     sandbox: { scope: 'off', workspaceAccess: 'rw' }, mediaMaxMb: 8, owner: 'test',
@@ -334,7 +336,7 @@ describe('cognitive per-user privacy (runtime level)', () => {
     runtime = new AgentRuntime(
       AGENT, config, new StubProvider(), sessionStore,
       new ToolRegistry(), new ToolPolicyEngine({ allow: [], deny: [] }),
-      new AuditLog(`/tmp/cogpriv-ws-${sid}`), new SkillRegistry(),
+      new AuditLog(join(tmpdir(), `cogpriv-ws-${sid}`)), new SkillRegistry(),
       new SkillExecutor(new SkillRegistry()), new PluginRegistry(), undefined, ke, undefined,
     );
     cfg = new CognitiveConfig(store, AGENT);

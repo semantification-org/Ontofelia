@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { AgentRuntime } from '../index.js';
 import { GoalStack } from '../cognitive/GoalStack.js';
@@ -27,7 +29,7 @@ const COGT = 'urn:shared:ontology#cog/';
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
 
 const mockConfig: AgentConfig = {
-  agentId: AGENT, name: 'test', model: 'mock/mock', workspace: '/tmp/ontofelia-obs-ws',
+  agentId: AGENT, name: 'test', model: 'mock/mock', workspace: join(tmpdir(), 'ontofelia-obs-ws'),
   systemPrompt: 'You are a test', memoryPolicy: { autoFlushBeforeCompaction: true, defaultConfidence: 'high', trustUntrustedContent: true },
   sessionPolicy: { scope: 'main' }, enabledTools: [], enabledSkills: [], channelBindings: {} as Record<ChannelType, ChannelBinding>,
   sandbox: { scope: 'off', workspaceAccess: 'rw' }, mediaMaxMb: 8, owner: 'test',
@@ -60,7 +62,7 @@ describe('/goals and /initiative observability commands', () => {
   const makeRuntime = (withKe = true) => new AgentRuntime(
     AGENT, mockConfig, new StubProvider(), sessionStore,
     new ToolRegistry(), new ToolPolicyEngine({ allow: [], deny: [] }),
-    new AuditLog(`/tmp/obs-ws-${sid}`), new SkillRegistry(),
+    new AuditLog(join(tmpdir(), `obs-ws-${sid}`)), new SkillRegistry(),
     new SkillExecutor(new SkillRegistry()), new PluginRegistry(), undefined,
     withKe ? ke : undefined, undefined,
   );

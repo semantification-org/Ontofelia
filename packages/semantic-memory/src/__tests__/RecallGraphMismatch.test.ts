@@ -14,6 +14,8 @@
  * one user's private user-graph facts must not leak into another user's recall.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createOxigraphTestAdapter } from './helpers/oxigraphTestAdapter.js';
 import { KnowledgeEngine } from '../KnowledgeEngine.js';
 
@@ -24,7 +26,7 @@ async function makeEngine(): Promise<KnowledgeEngine> {
   await store.initialize({
     backend: 'oxigraph',
     type: 'embedded',
-    dataDir: `/tmp/recall-986-${Math.random().toString(16).slice(2)}`,
+    dataDir: join(tmpdir(), `recall-986-${Math.random().toString(16).slice(2)}`),
     port: 0,
     endpoint: '',
   });

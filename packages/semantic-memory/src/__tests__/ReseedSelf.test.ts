@@ -46,7 +46,7 @@ async function makeStore(): Promise<TriplestoreAdapter> {
   await store.initialize({
     backend: 'oxigraph',
     type: 'embedded',
-    dataDir: `/tmp/reseed-test-${Math.random().toString(16).slice(2)}`,
+    dataDir: path.join(os.tmpdir(), `reseed-test-${Math.random().toString(16).slice(2)}`),
     port: 0,
     endpoint: '',
   });

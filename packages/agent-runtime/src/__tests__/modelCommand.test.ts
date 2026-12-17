@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { AgentRuntime } from '../index.js';
 import { AgentConfig, ProviderAdapter, ChatRequest, ChatResponse, StreamEvent, ChannelType, ChannelBinding, ModelInfo, ProviderConfig } from '@ontofelia/core';
@@ -12,7 +14,7 @@ import * as path from 'path';
 import * as os from 'os';
 
 const mockConfig: AgentConfig = {
-  agentId: 'test', name: 'test', model: 'configured-model', workspace: '/tmp/ontofelia-model-workspace',
+  agentId: 'test', name: 'test', model: 'configured-model', workspace: join(tmpdir(), 'ontofelia-model-workspace'),
   systemPrompt: 'You are a test', memoryPolicy: { autoFlushBeforeCompaction: true, defaultConfidence: 'high', trustUntrustedContent: true },
   sessionPolicy: { scope: 'main' }, enabledTools: [], enabledSkills: [], channelBindings: {} as Record<ChannelType, ChannelBinding>,
   sandbox: { scope: 'off', workspaceAccess: 'rw' }, mediaMaxMb: 8, owner: 'test'
@@ -84,10 +86,10 @@ describe('AgentRuntime /model command', () => {
 
   beforeEach(async () => {
     sid = Math.random().toString(36).slice(2);
-    sessionStore = new SessionStore(`/tmp/ontofelia-model-sessions-${sid}`);
+    sessionStore = new SessionStore(join(tmpdir(), `ontofelia-model-sessions-${sid}`));
     toolRegistry = new ToolRegistry();
     toolPolicy = new ToolPolicyEngine({ allow: [], deny: [] });
-    auditLog = new AuditLog(`/tmp/ontofelia-model-workspace-${sid}`);
+    auditLog = new AuditLog(join(tmpdir(), `ontofelia-model-workspace-${sid}`));
     skillRegistry = new SkillRegistry();
     pluginRegistry = new PluginRegistry();
     skillExecutor = new SkillExecutor(skillRegistry);
@@ -103,7 +105,7 @@ describe('AgentRuntime /model command', () => {
   afterEach(async () => {
     if (previousHome === undefined) delete process.env.HOME;
     else process.env.HOME = previousHome;
-    await fs.rm(`/tmp/ontofelia-model-sessions-${sid}`, { recursive: true, force: true }).catch(() => {});
+    await fs.rm(join(tmpdir(), `ontofelia-model-sessions-${sid}`), { recursive: true, force: true }).catch(() => {});
     await fs.rm(homeDir, { recursive: true, force: true }).catch(() => {});
   });
 

@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { AgentRuntime } from '../index.js';
 import {
@@ -12,7 +14,7 @@ import { PluginRegistry } from '@ontofelia/plugins';
 import * as fs from 'fs/promises';
 
 const mockConfig: AgentConfig = {
-  agentId: 'test', name: 'test', model: 'mock/mock', workspace: '/tmp/ontofelia-restricted-workspace',
+  agentId: 'test', name: 'test', model: 'mock/mock', workspace: join(tmpdir(), 'ontofelia-restricted-workspace'),
   systemPrompt: 'You are a test', memoryPolicy: { autoFlushBeforeCompaction: true, defaultConfidence: 'high', trustUntrustedContent: true },
   sessionPolicy: { scope: 'main' }, enabledTools: [], enabledSkills: [], channelBindings: {} as Record<ChannelType, ChannelBinding>,
   sandbox: { scope: 'off', workspaceAccess: 'rw' }, mediaMaxMb: 8, owner: 'test',
@@ -96,7 +98,7 @@ describe('initiative restricted tool set (getAllowedTools)', () => {
 
   beforeEach(() => {
     sid = Math.random().toString(36).slice(2);
-    const sessionStore = new SessionStore(`/tmp/ontofelia-restricted-sessions-${sid}`);
+    const sessionStore = new SessionStore(join(tmpdir(), `ontofelia-restricted-sessions-${sid}`));
     const toolRegistry = new ToolRegistry();
     // A representative mix: dangerous/host + read-only + notify_owner.
     toolRegistry.register(fakeTool('datetime', 'utility'));
@@ -110,7 +112,7 @@ describe('initiative restricted tool set (getAllowedTools)', () => {
     toolRegistry.register(new NotifyOwnerTool(fakeNotifier));
     toolRegistry.register(new ArmGoalTool({ arm: async () => undefined }));
     const toolPolicy = new ToolPolicyEngine({ allow: [], deny: [] });
-    const auditLog = new AuditLog(`/tmp/ontofelia-restricted-workspace-${sid}`);
+    const auditLog = new AuditLog(join(tmpdir(), `ontofelia-restricted-workspace-${sid}`));
     const skillRegistry = new SkillRegistry();
     const pluginRegistry = new PluginRegistry();
     const skillExecutor = new SkillExecutor(skillRegistry);
@@ -119,7 +121,7 @@ describe('initiative restricted tool set (getAllowedTools)', () => {
   });
 
   afterEach(async () => {
-    await fs.rm(`/tmp/ontofelia-restricted-sessions-${sid}`, { recursive: true, force: true }).catch(() => {});
+    await fs.rm(join(tmpdir(), `ontofelia-restricted-sessions-${sid}`), { recursive: true, force: true }).catch(() => {});
   });
 
   const convEnv = (isOwner = true) => ({
@@ -187,9 +189,9 @@ describe('B1: initiative execution gate (ToolExecutor)', () => {
   let memoryStore: { tool: ToolDefinition; ran: () => boolean };
 
   function makeRuntime(provider: ProviderAdapter): AgentRuntime {
-    const sessionStore = new SessionStore(`/tmp/ontofelia-b1-sessions-${sid}`);
+    const sessionStore = new SessionStore(join(tmpdir(), `ontofelia-b1-sessions-${sid}`));
     const toolPolicy = new ToolPolicyEngine({ allow: [], deny: [] });
-    const auditLog = new AuditLog(`/tmp/ontofelia-b1-workspace-${sid}`);
+    const auditLog = new AuditLog(join(tmpdir(), `ontofelia-b1-workspace-${sid}`));
     const skillRegistry = new SkillRegistry();
     const skillExecutor = new SkillExecutor(skillRegistry);
     return new AgentRuntime('test', mockConfig, provider, sessionStore, toolRegistry, toolPolicy, auditLog, skillRegistry, skillExecutor, new PluginRegistry());
@@ -215,7 +217,7 @@ describe('B1: initiative execution gate (ToolExecutor)', () => {
   });
 
   afterEach(async () => {
-    await fs.rm(`/tmp/ontofelia-b1-sessions-${sid}`, { recursive: true, force: true }).catch(() => {});
+    await fs.rm(join(tmpdir(), `ontofelia-b1-sessions-${sid}`), { recursive: true, force: true }).catch(() => {});
   });
 
   const initiativeEnv = () => ({
