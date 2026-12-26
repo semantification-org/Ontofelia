@@ -22,7 +22,7 @@ const ctx = {
   workspacePath: '/',
   channelType: 'cli' as const,
   senderId: 'alice',
-  isOwner: false,
+  isOwner: true,
 };
 const USER_GRAPH = 'urn:ontofelia:user:alice';
 const INPUT = {

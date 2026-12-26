@@ -355,14 +355,15 @@ owner-only `/cog consolidate-episodes` run it. It deviates from the sketch in
   (`StoreResult.reassertedClaimUri`, `IngestionReport.reassertedClaims`) and the
   episode links it via `cogt:hasClaim`. The existing claim must be accepted, not
   secret-classed, not a consolidation, and asserted in the graph the same routing
-  rule picks for this sender (own user graph or worldview), with the same
+  rule picks for this sender (own user graph; for the owner also the worldview), with the same
   subject, predicate and object. An Evidence record (source span, session, time)
   is added to that claim; no second claim and no second triple. With episodic
   memory off a duplicate is skipped exactly as before.
 - **Already known.** If the worldview holds an accepted claim for the triple that
   is not one of the episodes' own claims, nothing is promoted (counted as
   `alreadyKnown`).
-- **Retraction cascade.** `memory_retract` also hard-deletes the retracting
+- **Retraction cascade.** When the owner retracts a worldview fact,
+  `memory_retract` also hard-deletes the retracting
   user's own `consolidation-episodic` copy of the same triple (triple, claim,
   evidence) in the user graph of that user (`urn:<agent>:user:<sender id>`), then rebuilds the
   inferred graph. Other users' graphs are never touched. The

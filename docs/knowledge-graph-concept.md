@@ -272,6 +272,10 @@ The agent's individual world knowledge — facts the agent actively uses.
 Extends `urn:shared:world` with individual findings. Facts land here
 immediately as accepted on arrival (truth-maintenance model, → section 5).
 
+The worldview is shown to every user, so only the **owner** writes to it. A fact
+from anyone else goes into that person's own `user:<ID>` graph, whoever it is
+about, and only the owner may retract from the worldview.
+
 ```turtle
 GRAPH <urn:ontofelia:worldview> {
   <urn:entity:Ontofelia_Project> a core:Project ;
@@ -694,8 +698,11 @@ Knowledge therefore passes through two stages:
 The `SemanticIngestionService` writes every fact extracted by the
 `SemanticParser` **immediately** as an accepted claim:
 
-1. **Routing:** the fact is written into its target graph — `user:<ID>`,
-   `worldview`, or (never written to) the write-protected `self` (→ section 2).
+1. **Routing:** the fact is written into its target graph (→ section 2). The
+   owner's facts about themselves go to `user:<ID>`, the owner's other facts to
+   `worldview`. Every fact of a non-owner goes to that person's `user:<ID>`,
+   whatever its subject or `sourceKind`. The write-protected `self` is never a
+   target.
 2. **New predicates:** a predicate not yet in `urn:shared:ontology` is registered
    in the agent-local `urn:<agent>:schema` — the shared TBox stays admin-only.
    The fact is usable immediately regardless.
@@ -1008,7 +1015,7 @@ For shared facts the same pattern applies with `urn:shared:world`,
 3. **Bootstrap shared graphs:** populate `ontology`, `meta`, `shapes` with an init script
 4. **GraphUriResolver:** central construction of `urn:<agent>:...` and `urn:shared:...`
 5. **Migrate self-model:** merge `soul` + `identity` → `urn:ontofelia:self`
-6. **SemanticIngestionService:** route to the target graph (user/worldview/session); every fact is accepted immediately
+6. **SemanticIngestionService:** route to the target graph (the owner's facts to user/worldview, everyone else's to their own user graph); every fact is accepted immediately
 7. **ClaimProvenanceService + EvidenceStore:** write claims and evidence into separate graphs
 8. **Agent schema graph:** register new predicates in `urn:<agent>:schema`, keep `urn:shared:ontology` admin-only
 9. **SHACL/shape validation:** check against `urn:shared:shapes` before every write

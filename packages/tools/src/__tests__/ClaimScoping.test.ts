@@ -27,17 +27,17 @@ let ask: MemoryAskTool;
 let explain: MemoryExplainTool;
 let retract: MemoryRetractTool;
 
-function ctx(senderId: string): ToolContext {
+function ctx(senderId: string, isOwner = false): ToolContext {
   return { agentId: AGENT, sessionId: 's', workspacePath: '/tmp', channelType: 'cli',
-    senderId, isOwner: false } as unknown as ToolContext;
+    senderId, isOwner } as unknown as ToolContext;
 }
 
 async function storeAs(user: string, subject: string, subjectType: string | undefined,
-  predicate: string, object: string) {
+  predicate: string, object: string, isOwner = false) {
   const res = await engine.storeFact(
     { subject, subjectType: subjectType as never, predicate, object, objectType: 'literal',
       sourceKind: 'user', confidenceLabel: 'high' },
-    { agentId: AGENT, userId: user, sessionId: `s-${user}`, isOwner: false } as never,
+    { agentId: AGENT, userId: user, sessionId: `s-${user}`, isOwner } as never,
   );
   expect(res.success).toBe(true);
   return res;
@@ -64,7 +64,7 @@ beforeEach(async () => {
 
   await storeAs('bob', 'User', undefined, 'likes', SECRET);
   await storeAs('alice', 'User', undefined, 'likes', 'AliceOwnThing');
-  await storeAs('alice', 'Anna', 'Person', 'hasNickname', 'WorldviewThing');
+  await storeAs('alice', 'Anna', 'Person', 'hasNickname', 'WorldviewThing', true);
 });
 
 describe('memory_ask claim templates', () => {
@@ -144,9 +144,9 @@ describe('memory_retract', () => {
     expect(await claimCount()).toBe(1);
   });
 
-  it('Alice retracting the same subject from the worldview (default graph) does not touch Bob\'s claim', async () => {
+  it('the owner retracting the same subject from the worldview (default graph) does not touch Bob\'s claim', async () => {
     const predicate = await bobPredicate();
-    await retract.execute({ subject: BOB_NODE, predicate, object: SECRET }, ctx('alice'));
+    await retract.execute({ subject: BOB_NODE, predicate, object: SECRET }, ctx('alice', true));
     expect(await graphHas(BOB_GRAPH, SECRET)).toBe(true);
     expect(await claimCount()).toBe(1);
   });
@@ -160,11 +160,12 @@ describe('memory_retract', () => {
     expect(await claimCount()).toBe(0);
   });
 
-  it('a user can still retract from the worldview, and Alice\'s own graph stays untouched', async () => {
+  it('the owner can still retract from the worldview, and the own graph stays untouched', async () => {
     const res = await retract.execute(
       { subject: 'urn:ontofelia:entity:Anna', predicate: 'urn:ontofelia:core#hasNickname',
-        object: 'WorldviewThing' }, ctx('alice'));
+        object: 'WorldviewThing' }, ctx('alice', true));
     expect(res.success).toBe(true);
+    expect(await graphHas(`urn:${AGENT}:worldview`, 'WorldviewThing')).toBe(false);
     expect(await graphHas(ALICE_GRAPH, 'AliceOwnThing')).toBe(true);
   });
 });

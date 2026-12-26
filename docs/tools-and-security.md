@@ -8,11 +8,11 @@ Ontofelia provides a powerful tool system that lets the AI agent interact with t
 
 | Tool | Description | Example |
 |------|-------------|---------|
-| `memory_store` | Store a typed fact as real RDF triples | "Remember: I work at Google" → creates `Person`, `Organization`, `worksAt` triple |
+| `memory_store` | Store a typed fact as real RDF triples (a non-owner's facts always stay in their own graph) | "Remember: I work at Google" → creates `Person`, `Organization`, `worksAt` triple |
 | `memory_query` | SPARQL query against the knowledge graph | Raw SPARQL for power users |
 | `memory_ask` | Template-based memory query | "What do you know about me?" |
 | `memory_explain` | Provenance metadata for an entity | "When/where did you learn about me?" |
-| `memory_retract` | Remove triples from the ABox | "Forget that I work at Google" |
+| `memory_retract` | Remove triples from the ABox (worldview: owner only; everyone else: their own graph) | "Forget that I work at Google" |
 | `memory_reflect` | Introspect recent triples and inferences | "What have you learned recently?" |
 
 ### Ontology Tools

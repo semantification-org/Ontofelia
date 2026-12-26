@@ -40,7 +40,8 @@ async function insert(store: OxigraphTestAdapter, graph: string, triples: string
   await store.update(`INSERT DATA { GRAPH <${graph}> { ${triples} } }`);
 }
 
-const aliceCtx = { agentId: AGENT, userId: 'alice', sessionId: 's1', isOwner: false };
+// Alice is the owner here: only the owner's third-party facts reach the worldview.
+const aliceCtx = { agentId: AGENT, userId: 'alice', sessionId: 's1', isOwner: true };
 
 describe('recall labels are scoped to the acting user', () => {
   let store: OxigraphTestAdapter;

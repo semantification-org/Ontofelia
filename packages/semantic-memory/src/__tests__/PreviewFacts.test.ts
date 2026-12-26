@@ -18,7 +18,7 @@ const OWL = 'http://www.w3.org/2002/07/owl#';
 const CLAIMS = `urn:${AGENT}:claims`;
 const EVIDENCE = `urn:${AGENT}:evidence`;
 const WORLDVIEW = `urn:${AGENT}:worldview`;
-const ctx = { agentId: AGENT, userId: 'alice', sessionId: 's', isOwner: false };
+const ctx = { agentId: AGENT, userId: 'alice', sessionId: 's', isOwner: true };
 
 let store: OxigraphTestAdapter;
 let engine: KnowledgeEngine;
@@ -86,7 +86,7 @@ describe('vault note end to end', () => {
       frontmatter: { type: '[[Recipe]]', requiresIngredient: '[[Chickpeas]]', difficulty: '[[Beginner]]', prepTimeMinutes: 25 },
       body: '# Hummus', contentHash: 'sha256:abc', vaultName: 'demo',
     });
-    const vctx = { agentId: AGENT, sessionId: 'vault-import', isOwner: false };
+    const vctx = { agentId: AGENT, sessionId: 'vault-import', isOwner: true };
 
     const before = await countAll();
     const preview = await engine.previewFacts(mapping.facts, vctx);

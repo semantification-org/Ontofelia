@@ -117,7 +117,9 @@ export async function importVault(engine: KnowledgeEngine, opts: VaultImportOpti
   }
 
   const runId = `vault-import-${new Date().toISOString()}-${randomBytes(4).toString('hex')}`;
-  const ctx: FactContext = { agentId: opts.agentId, sessionId: 'vault-import', isOwner: false, ingestionRunId: runId };
+  // A vault import is an operator action (authenticated admin route), so it runs
+  // with owner rights: its facts are meant for the shared worldview.
+  const ctx: FactContext = { agentId: opts.agentId, sessionId: 'vault-import', isOwner: true, ingestionRunId: runId };
   const vaultPrefix = `vault://${opts.vaultName}/`;
   const notes: VaultImportNoteReport[] = [];
 

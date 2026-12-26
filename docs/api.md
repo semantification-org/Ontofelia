@@ -32,7 +32,7 @@ Returns gateway status, uptime, and component health.
 {
   "running": true,
   "uptime": 3600.5,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "bind": "loopback",
   "port": 18780,
   "agents": { "total": 1, "running": 1 },
@@ -61,7 +61,7 @@ Public health check (no auth required).
 #### `GET /api/version`
 
 ```json
-{ "version": "0.1.0", "build": "dev", "node": "v20.20.2", "platform": "linux" }
+{ "version": "0.1.1", "build": "dev", "node": "v20.20.2", "platform": "linux" }
 ```
 
 ---

@@ -41,7 +41,7 @@ async function newEngine(prefix: string): Promise<{ store: OxigraphTestAdapter; 
 
 // A vault-import context: the facts below carry a `vault://` sourceUri, exactly the
 // provenance the importer records and the export requires.
-const ctx = { agentId: AGENT, sessionId: 'seed', isOwner: false, ingestionRunId: 'vault-import-seed' };
+const ctx = { agentId: AGENT, sessionId: 'seed', isOwner: true, ingestionRunId: 'vault-import-seed' };
 type Seed = { s: string; p: string; o: string; lit?: boolean };
 
 async function seed(engine: KnowledgeEngine, facts: Seed[]): Promise<void> {

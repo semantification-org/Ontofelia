@@ -120,13 +120,23 @@ describe('re-assertion of an existing triple', () => {
     expect(await evidenceOf(a.claimUri!)).toEqual(aEvidence);
   });
 
-  it('a worldview fact is linked by whoever restates it through the worldview route', async () => {
-    const first = await engine.storeFact(world(), ctx('anna', 's1'));
-    const r = await engine.storeFact(world('as I said, Anna works at Acme'), ctx('bob', 's2'));
+  it('the owner restating a worldview fact is linked to the worldview claim', async () => {
+    const first = await engine.storeFact(world(), ctx('anna', 's1', { isOwner: true }));
+    const r = await engine.storeFact(world('as I said, Anna works at Acme'), ctx('anna', 's2', { isOwner: true }));
     expect(r.tripleCount).toBe(0);
     expect(r.reassertedClaimUri).toBe(first.claimUri);
     const g = await store.query(`SELECT ?g WHERE { GRAPH <${CLAIMS}> { <${first.claimUri}> <${CORE}assertedInGraph> ?g } }`);
     expect(g.bindings![0].g.value).toBe(WORLDVIEW);
+  });
+
+  it('a non-owner restating a worldview fact stores it privately and adds nothing to the worldview claim', async () => {
+    const first = await engine.storeFact(world(), ctx('anna', 's1', { isOwner: true }));
+    const r = await engine.storeFact(world('as I said, Anna works at Acme'), ctx('bob', 's2'));
+    expect(r.tripleCount).toBe(1);
+    expect(r.reassertedClaimUri).toBeUndefined();
+    expect(await evidenceOf(first.claimUri!)).toHaveLength(1);
+    const g = await store.query(`SELECT ?g WHERE { GRAPH <${CLAIMS}> { <${r.claimUri}> <${CORE}assertedInGraph> ?g } }`);
+    expect(g.bindings![0].g.value).toBe(userGraph('bob'));
   });
 
   it('a secret-class, a superseded and a consolidation claim are not linked', async () => {
@@ -168,7 +178,7 @@ describe('re-assertion of an existing triple', () => {
     const T0 = Date.parse('2026-09-01T10:00:00.000Z');
 
     it('a triple the worldview already holds as an independent accepted claim is not promoted', async () => {
-      const w = await engine.storeFact(world(), ctx('carl', 'sc'));
+      const w = await engine.storeFact(world(), ctx('carl', 'sc', { isOwner: true }));
       const em = new EpisodicMemory(store, AGENT);
       // Anna's episodes cite claims of their own for the same triple.
       for (let i = 0; i < 3; i++) {

@@ -37,7 +37,7 @@ beforeAll(async () => {
   const imp = await importVault(engine, { root: FIXTURE, vaultName: 'demo', agentId: AGENT, apply: true });
   expect(imp.totals.stored).toBeGreaterThan(0);
 
-  const ctx = { agentId: AGENT, sessionId: 's1', isOwner: false, userId: 'alice' };
+  const ctx = { agentId: AGENT, sessionId: 's1', isOwner: true, userId: 'alice' };
   // (a) third-party, user-sourced fact: lands in the worldview, claim says "user"
   await engine.storeFact({ subject: 'Anna', subjectType: 'Person', predicate: 'livesIn', object: 'Cologne',
     objectType: 'Concept', sourceKind: 'user', status: 'accepted' } as never, ctx);
@@ -48,7 +48,7 @@ beforeAll(async () => {
   await engine.storeFact({ subject: 'hummus', subjectType: 'Concept', predicate: 'retiredNote', object: 'RetiredCanary',
     objectType: 'literal', sourceKind: 'tool', status: 'accepted', evidenceType: 'document',
     sourceUri: 'vault://demo/retired.md', contentHash: 'sha256:retired' } as never,
-    { agentId: AGENT, sessionId: 's2', isOwner: false, ingestionRunId: 'vault-import-test' });
+    { agentId: AGENT, sessionId: 's2', isOwner: true, ingestionRunId: 'vault-import-test' });
   const wv = `urn:${AGENT}:worldview`;
   const hummus = 'urn:ontofelia:entity:hummus';
   await store.update(`DELETE WHERE { GRAPH <${wv}> { <${hummus}> <urn:ontofelia:core#retiredNote> ?o } }`);

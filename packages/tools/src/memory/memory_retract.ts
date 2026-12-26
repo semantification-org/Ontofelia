@@ -1,4 +1,4 @@
-import { ToolDefinition, ToolContext, ToolResult, ToolPermission, ToolCategory } from '@ontofelia/core';
+import { ToolDefinition, ToolContext, ToolResult, ToolPermission, ToolCategory, OWNER_USER_KEY } from '@ontofelia/core';
 import { TriplestoreAdapter } from '@ontofelia/core';
 import { GraphUriResolver, GraphRegistry, GraphPolicyError, KnowledgeEngine, sparqlIri, sparqlStringLiteral } from '@ontofelia/semantic-memory';
 
@@ -38,7 +38,8 @@ export class MemoryRetractTool implements ToolDefinition {
         type: 'string',
         description:
           'Named Graph holding the base triple, e.g. urn:ontofelia:user:owner or urn:ontofelia:worldview. ' +
-          'Must be a registered graph; defaults to the agent worldview graph.'
+          'Must be a registered graph. Defaults to the agent worldview graph for the owner and to ' +
+          'the own user graph for everyone else; only the owner may retract from the worldview.'
       }
     },
     required: ['subject', 'predicate']
@@ -54,9 +55,22 @@ export class MemoryRetractTool implements ToolDefinition {
     const startTime = Date.now();
     const args = input as { subject: string; predicate: string; object?: string; graph?: string };
 
+    // Only the owner writes to the shared worldview, so only the owner may
+    // delete from it. Everyone else is limited to their own user graph; a
+    // non-owner whose id is the owner's key has none.
+    const isOwner = context.isOwner === true;
+    const allowedGraphs: string[] = [];
+    if (isOwner) allowedGraphs.push(GraphUriResolver.getWorldviewGraph(context.agentId));
+    if (context.senderId && (isOwner || context.senderId !== OWNER_USER_KEY)) {
+      allowedGraphs.push(GraphUriResolver.getUserGraph(context.agentId, context.senderId));
+    }
+    if (allowedGraphs.length === 0) {
+      return this.fail(args, startTime, 'Refused: there is no graph you may retract from. Nothing was changed.');
+    }
+
     // Resolve and validate the target graph. An invented graph URI is
     // rejected before any write — the error message tells the LLM why.
-    const targetGraph = args.graph || GraphUriResolver.getWorldviewGraph(context.agentId);
+    const targetGraph = args.graph || allowedGraphs[0];
     try {
       this.registry.assertWritable(targetGraph);
     } catch (e) {
@@ -66,10 +80,7 @@ export class MemoryRetractTool implements ToolDefinition {
       throw e;
     }
 
-    // A caller may only retract from the agent worldview or its own user graph.
-    // Another user's graph is refused before anything is touched.
-    const allowedGraphs = [GraphUriResolver.getWorldviewGraph(context.agentId)];
-    if (context.senderId) allowedGraphs.push(GraphUriResolver.getUserGraph(context.agentId, context.senderId));
+    // Any other graph, such as another user's, is refused before anything is touched.
     if (!allowedGraphs.includes(targetGraph)) {
       return this.fail(
         args,

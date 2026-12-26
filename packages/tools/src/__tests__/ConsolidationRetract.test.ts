@@ -82,7 +82,7 @@ describe('memory_retract cascade into the consolidation copy', () => {
     const [copy] = await consolidationClaims(userGraph('anna'));
     expect(copy).toBeDefined();
 
-    const res = await retract.execute({ subject: S, predicate: P, object: O }, ctx('anna'));
+    const res = await retract.execute({ subject: S, predicate: P, object: O }, ctx('anna', true));
     expect(res.success).toBe(true);
     expect(await holds(WORLDVIEW)).toBe(false);
     expect(await holds(userGraph('anna'))).toBe(false);
@@ -104,7 +104,7 @@ describe('memory_retract cascade into the consolidation copy', () => {
     const evidenceBefore = (await bobEvidenceTriples()).length;
     expect(evidenceBefore).toBeGreaterThan(0);
 
-    await retract.execute({ subject: S, predicate: P, object: O }, ctx('anna'));
+    await retract.execute({ subject: S, predicate: P, object: O }, ctx('anna', true));
     expect(await holds(userGraph('anna'))).toBe(false);
     expect(await holds(userGraph('bob'))).toBe(true);
     expect((await consolidationClaims(userGraph('bob'))).length).toBe(1);
@@ -113,7 +113,7 @@ describe('memory_retract cascade into the consolidation copy', () => {
 
   it('the ledger still prevents a re-promotion after the retraction', async () => {
     await promoteFor('anna');
-    await retract.execute({ subject: S, predicate: P, object: O }, ctx('anna'));
+    await retract.execute({ subject: S, predicate: P, object: O }, ctx('anna', true));
     // The same evidence comes back (new claims, same triple): the ledger blocks it.
     const again = await promoteFor('anna', true);
     expect(again.promoted).toBe(0);
@@ -124,7 +124,7 @@ describe('memory_retract cascade into the consolidation copy', () => {
   it('a user-stated triple in the caller\'s graph is not removed by the cascade', async () => {
     await store.update(`INSERT DATA { GRAPH <${userGraph('anna')}> { <${S}> <${P}> <${O}> } }`);
     await seedWorldviewClaim();
-    await retract.execute({ subject: S, predicate: P, object: O }, ctx('anna'));
+    await retract.execute({ subject: S, predicate: P, object: O }, ctx('anna', true));
     expect(await holds(WORLDVIEW)).toBe(false);
     expect(await holds(userGraph('anna'))).toBe(true);
   });

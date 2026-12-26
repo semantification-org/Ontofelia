@@ -27,7 +27,7 @@ let store: OxigraphAdapter;
 let retract: MemoryRetractTool;
 
 const ctx = (senderId: string): ToolContext =>
-  ({ agentId: AGENT, sessionId: 's', workspacePath: '/tmp', channelType: 'cli', senderId, isOwner: false }) as unknown as ToolContext;
+  ({ agentId: AGENT, sessionId: 's', workspacePath: '/tmp', channelType: 'cli', senderId, isOwner: true }) as unknown as ToolContext;
 
 async function seedClaim(claim: string, s: string, o: string, evidence?: string) {
   await store.update(`INSERT DATA { GRAPH <${CLAIMS}> { <${claim}> a <${CORE}Claim> ;

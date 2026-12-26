@@ -75,7 +75,7 @@ describe('GET /api/knowledge/vault-export', () => {
     expect((await get()).statusCode).toBe(200);
     engine = seen[0];
     expect(engine).toBeDefined();
-    const ctx = { agentId: 'ontofelia', sessionId: 's1', isOwner: false, userId: 'alice' };
+    const ctx = { agentId: 'ontofelia', sessionId: 's1', isOwner: true, userId: 'alice' };
     const worldviewWrite = await engine!.storeFact({ subject: 'Anna', subjectType: 'Person', predicate: 'livesIn', object: 'Cologne',
       objectType: 'Concept', sourceKind: 'user', status: 'accepted' } as never, ctx);
     const personalWrite = await engine!.storeFact({ subject: 'me', subjectType: 'Person', predicate: 'secretNote', object: 'SecretCanary',

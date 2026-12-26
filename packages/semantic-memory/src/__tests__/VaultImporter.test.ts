@@ -108,7 +108,7 @@ describe('importVault', () => {
   });
 
   it('never supersedes a user-learned claim', async () => {
-    const ctx = { agentId: AGENT, userId: 'alice', sessionId: 's', isOwner: false };
+    const ctx = { agentId: AGENT, userId: 'alice', sessionId: 's', isOwner: true };
     await engine.storeFact({
       subject: 'hummus', subjectType: 'Concept', predicate: 'prepTimeMinutes', object: '10',
       objectType: 'literal', sourceKind: 'user', status: 'accepted',

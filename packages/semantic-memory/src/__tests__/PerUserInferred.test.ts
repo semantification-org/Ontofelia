@@ -24,7 +24,8 @@ const SHARED = GraphUriResolver.getInferredGraph(AGENT);
 const BOB_INF = GraphUriResolver.getUserInferredGraph(AGENT, 'bob');
 const ALICE_INF = GraphUriResolver.getUserInferredGraph(AGENT, 'alice');
 const bobCtx = { agentId: AGENT, userId: 'bob', sessionId: 's', isOwner: false };
-const aliceCtx = { agentId: AGENT, userId: 'alice', sessionId: 's', isOwner: false };
+// Alice is the owner here: only the owner's third-party facts reach the worldview.
+const aliceCtx = { agentId: AGENT, userId: 'alice', sessionId: 's', isOwner: true };
 
 let store: OxigraphTestAdapter;
 let engine: KnowledgeEngine;

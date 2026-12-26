@@ -20,7 +20,7 @@ An open-source, self-hosted agent gateway that gives your AI a persistent identi
 
 ---
 
-> ## ⚠️ v0.1.0 — early research preview
+> ## ⚠️ v0.1.1 — early research preview
 >
 > Ontofelia is an **active research project** in **neuro-symbolic AI**: it studies whether coupling an
 > LLM with an OWL reasoner and a *governed* RDF knowledge graph yields a more reliable agent than an

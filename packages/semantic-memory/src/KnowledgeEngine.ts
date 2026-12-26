@@ -1,4 +1,4 @@
-import { TriplestoreAdapter, TriplestoreConfig, Triple } from '@ontofelia/core';
+import { OWNER_USER_KEY, TriplestoreAdapter, TriplestoreConfig, Triple } from '@ontofelia/core';
 import { promises as fs } from 'fs';
 import * as path from 'path';
 import { ReasonableEngine } from './reasoning/ReasonableEngine.js';
@@ -1601,7 +1601,7 @@ export class KnowledgeEngine {
    * Administration"). The runtime ingestion pipeline must therefore NEVER
    * route a fact there, even when the fact is phrased about the agent.
    *
-   * Routing rules:
+   * Routing rules for the owner:
    *   - Fact about the user themselves (subject is a user alias)
    *       → urn:<agent>:user:<userId>
    *   - Fact the user states about the agent (expectation/wish)
@@ -1612,33 +1612,31 @@ export class KnowledgeEngine {
    *   - Agent/tool-derived facts
    *       → urn:<agent>:worldview
    *
-   * Non-owner context (`userId` set, `isOwner` false) — privacy rule:
-   *   1. A fact whose subject is a user alias goes to that user's graph,
-   *      whatever its `sourceKind`.
-   *   2. A fact whose `sourceKind` is not `user` (agent, tool, missing, …) also
-   *      goes to that user's graph. The source is chosen by the model, so it
-   *      must never open a path from a non-owner's session into the shared
-   *      worldview.
-   *   3. Only a non-owner's `sourceKind: 'user'` third-party / world facts
-   *      reach the worldview (the user stated them about others), as does
-   *      everything in a context without `userId`. The owner context and the
-   *      agent-expectation re-anchoring are unchanged, and the self graph is
-   *      never a target.
+   * Privacy rule for everyone who is not the owner (`isOwner` is not `true`):
+   *   1. EVERY fact goes to that person's own graph `urn:<agent>:user:<userId>`,
+   *      whatever its subject and whatever its `sourceKind`. The source is
+   *      chosen by the model, so it must never decide who gets to read a fact.
+   *      The worldview is shown to every user; only the owner writes to it.
+   *   2. A context without a `userId` has no own graph. It is refused, never
+   *      sent to the worldview.
+   *   3. A non-owner whose id is the owner's key is refused as well: that graph
+   *      belongs to the owner.
    *
-   * Before this fix, every user-asserted fact landed in the user graph and
-   * the worldview graph was dead. That violated the concept and made Anna
-   * indistinguishable from Alice at the storage layer.
+   * Every write and lookup path (store, duplicate check, re-assertion, preview,
+   * supersession) takes its graph from here, so a non-owner can neither replace
+   * nor confirm a fact outside their own graph.
    */
   private resolveTargetGraph(fact: FactInput, context: FactContext): string {
-    const fromUser = fact.sourceKind === 'user' || context.isOwner;
-    if (context.userId && !context.isOwner) {
-      // Non-owner: a self-fact, or any fact the model attributes to a non-user
-      // source, stays private to this user (never the shared worldview).
-      if (isUserAliasSubject(fact.subject) || fact.sourceKind !== 'user') {
-        return GraphUriResolver.getUserGraph(context.agentId, context.userId);
+    if (context.isOwner !== true) {
+      if (!context.userId) {
+        throw new Error('A fact from a non-owner needs a user id: without one there is no private graph to store it in.');
       }
+      if (context.userId === OWNER_USER_KEY) {
+        throw new Error(`A non-owner cannot store facts under the reserved user id "${OWNER_USER_KEY}".`);
+      }
+      return GraphUriResolver.getUserGraph(context.agentId, context.userId);
     }
-    if (fromUser && context.userId) {
+    if (context.userId) {
       const isUserSubject = isUserAliasSubject(fact.subject);
       // A user EXPECTATION/REQUEST about the agent is re-anchored to the user
       // node, so it belongs in the per-user graph. A DESCRIPTIVE / identity fact
@@ -2085,8 +2083,8 @@ export class KnowledgeEngine {
    *
    * The claim counts as "the same" only when ALL of these hold:
    *  - it sits in the graph {@link resolveTargetGraph} picks for THIS sender
-   *    (`assertedInGraph`): their own user graph or the worldview, never
-   *    another user's graph;
+   *    (`assertedInGraph`): their own user graph or, for the owner, the
+   *    worldview; never another user's graph;
    *  - its subject, predicate and object are the terms the duplicate check used;
    *  - its status is `accepted`;
    *  - it is not `core:privacyClass "secret"`;
@@ -2203,9 +2201,10 @@ export class KnowledgeEngine {
     }
 
     // Determine target graph (see docs/knowledge-graph-concept.md §2):
-    //   - facts about the user        → urn:<agent>:user:<userId>
-    //   - facts about the agent self  → urn:<agent>:self
-    //   - everything else (world)     → urn:<agent>:worldview
+    //   - any fact of a non-owner         → urn:<agent>:user:<userId>
+    //   - the owner's facts about themselves → urn:<agent>:user:<userId>
+    //   - the owner's other facts         → urn:<agent>:worldview
+    // The write-protected urn:<agent>:self is never a target.
     // Validate up-front: a non-conformant graph is rejected before any write,
     // so a buggy agentId or a hallucinated target can never reach the store.
     const targetGraph = this.assertGraph(this.resolveTargetGraph(fact, context));

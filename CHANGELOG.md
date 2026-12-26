@@ -7,11 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-26
+
+Security release. **Update if anyone other than the owner can talk to your agent**: an approved
+Telegram or Discord user, a webhook or a paired device. Version 0.1.0 and earlier are affected.
+
+### Security
+- **What a non-owner says stays private.** In 0.1.0 a fact about someone else or about the world, told by a person who is not the owner, could be stored in the shared worldview. There every user of the agent could be shown it, and for a property with a single value it replaced what the owner had said. This happened when the model marked the fact as stated by the user. Now every fact from a non-owner goes into that person's own graph, whatever its declared source and whichever way it arrives (parser, `memory_store`, ingestion, consolidation). A non-owner without a user id, or with the owner's id, is refused.
+- **Only the owner may delete shared knowledge.** In 0.1.0 `memory_retract` let any user delete facts from the worldview. For everyone but the owner the tool is now limited to, and defaults to, their own graph.
+
+### Upgrading
+- **Behaviour change:** the agent no longer learns shared knowledge from non-owners. Webhooks, paired devices and everyone on Discord count as non-owners too, even when it is the owner who writes there.
+- **Telegram without `channels.telegram.ownerId` is not protected by this release:** every approved account is then treated as the owner. Set `ownerId`, see `docs/channels.md`.
+- **Facts stored before the update stay where they are; nothing is cleaned up automatically.** To look for them, read `GET /api/knowledge/graphs` with the gateway token. In the graph `urn:<agent>:claims`, take the claims whose `assertedInGraph` is `urn:<agent>:worldview` and look up each `sessionId` in the graph `urn:<agent>:session:<sessionId>`: its `userId` names the speaker, and the owner's ends in `user:owner`. A replaced value is still there with the status `superseded` and a `supersededBy` link. This does not cover claims whose session graph is missing, sessions shared by several people (only the first is named), or facts a non-owner deleted.
+- To correct such a fact, the owner tells the agent to forget it and states the right value again.
+
 ### Fixed
 - Storing the same fact twice now detects the duplicate (and records the re-assertion) when its subject or object is an existing entity found by its label; the duplicate check resolves both exactly like the first write.
-- The semantic-memory tests now run in one per-run temporary root that is always removed, so a test run no longer leaves hundreds of directories in the system temp directory.
-- agent-runtime tests run in a per-run temp root that is always removed and no longer leave directories in the system temp directory.
-- tools tests run in a per-run temp root that is always removed and no longer leave directories in the system temp directory.
+- The semantic-memory, agent-runtime and tools tests run in a per-run temporary root that is always removed, so a test run no longer leaves directories in the system temp directory.
 
 ## [0.1.0] - 2026-12-10
 
