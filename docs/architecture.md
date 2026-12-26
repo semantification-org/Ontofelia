@@ -153,7 +153,8 @@ Defense layers:
      (shared TBox stays admin-only)
 5. KnowledgeEngine: resolve object entity or literal
 6. SHACL validation against urn:shared:shapes
-7. Insert RDF triple into the target graph (urn:<agent>:worldview / :user:<id> / ...)
+7. Insert RDF triple into the target graph (owner: urn:<agent>:worldview or :user:<id>;
+   anyone else: always their own urn:<agent>:user:<id>)
    via SPARQL UPDATE — fact is immediately accepted (Truth Maintenance, no proposal step)
 8. Create core:Claim in urn:<agent>:claims with status "accepted" and
    core:Evidence in urn:<agent>:evidence (source span, session, confidence, trust)

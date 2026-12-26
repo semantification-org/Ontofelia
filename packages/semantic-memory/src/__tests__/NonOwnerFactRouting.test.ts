@@ -1,6 +1,6 @@
 /**
- * Privacy routing: a non-owner's facts must never reach the shared worldview
- * through the model-chosen `sourceKind`. Real round-trips on the embedded
+ * Privacy routing: a non-owner's facts never reach the shared worldview,
+ * whatever the model-chosen `sourceKind` says. Real round-trips on the embedded
  * OxigraphAdapter.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -9,6 +9,9 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { createOxigraphTestAdapter, type OxigraphTestAdapter } from './helpers/oxigraphTestAdapter.js';
 import { KnowledgeEngine } from '../KnowledgeEngine.js';
+import { SemanticIngestionService } from '../ingestion/SemanticIngestionService.js';
+import { EpisodicMemory } from '../cognitive/EpisodicMemory.js';
+import { EpisodicConsolidation } from '../cognitive/EpisodicConsolidation.js';
 import type { FactInput } from '../types.js';
 
 const AGENT = 'ontofelia';
@@ -37,6 +40,11 @@ beforeEach(async () => {
 
 function selfFact(kind: Kind): FactInput {
   return { subject: 'user', predicate: 'hasDiagnosis', object: `Secret-${kind ?? 'none'}`,
+    objectType: 'literal', ...(kind ? { sourceKind: kind } : {}) };
+}
+
+function anna(object: string, kind: Kind): FactInput {
+  return { subject: 'Anna', subjectType: 'Person', predicate: 'livesIn', object,
     objectType: 'literal', ...(kind ? { sourceKind: kind } : {}) };
 }
 
@@ -70,8 +78,8 @@ describe('non-owner self-facts stay private, whatever the sourceKind', () => {
   });
 });
 
-describe('non-owner agent/tool/missing source never opens a path into the worldview', () => {
-  for (const kind of ['agent', 'tool', undefined] as Kind[]) {
+describe('non-owner: no source opens a path into the worldview', () => {
+  for (const kind of KINDS) {
     it(`third-party fact with sourceKind ${kind} goes to Alice's graph`, async () => {
       const res = await engine.storeFact(
         { subject: 'Anna', subjectType: 'Person', predicate: 'livesIn', object: 'Cologne',
@@ -108,6 +116,100 @@ describe('non-owner agent/tool/missing source never opens a path into the worldv
   });
 });
 
+describe('non-owner: cannot replace what the owner or another guest said', () => {
+  const LIVES = `urn:${AGENT}:core#livesIn`;
+  const status = async (o: string) => ((await store.query(
+    `SELECT ?s WHERE { GRAPH <${CLAIMS}> { ?c <urn:shared:ontology#claimObject> "${o}" ;
+       <urn:shared:ontology#status> ?s } }`)).bindings ?? []).map((b) => b.s.value);
+
+  beforeEach(async () => {
+    await store.update(`INSERT DATA { GRAPH <urn:shared:ontology> {
+      <${LIVES}> a <http://www.w3.org/2002/07/owl#FunctionalProperty> . } }`);
+  });
+
+  for (const kind of KINDS) {
+    it(`sourceKind ${kind}: the owner's value and another guest's value both stand`, async () => {
+      await engine.storeFact(anna('Berlin', 'user'), ownerCtx);
+      await engine.storeFact(anna('Rome', kind), { ...aliceCtx, userId: 'carol' });
+      await engine.storeFact(anna('Paris', kind), aliceCtx);
+
+      expect(await inGraph(WORLDVIEW, 'Berlin')).toBe(true);
+      expect(await status('Berlin')).toEqual(['accepted']);
+      expect(await status('Rome')).toEqual(['accepted']);
+      const [owner, carol, alice] = await Promise.all(
+        ['boss', 'carol', 'alice'].map((u) => engine.getRecentFacts(AGENT, 50, u)));
+      expect(owner).toContain('Berlin');
+      expect(owner).not.toMatch(/Rome|Paris/);
+      expect(carol).toMatch(/Rome/);
+      expect(carol).not.toContain('Paris');
+      expect(alice).toContain('Paris');
+      expect(alice).not.toContain('Rome');
+    });
+  }
+
+  it('control: the owner still replaces their own value', async () => {
+    await engine.storeFact(anna('Berlin', 'user'), ownerCtx);
+    await engine.storeFact(anna('Paris', 'user'), ownerCtx);
+    expect(await status('Berlin')).toEqual(['superseded']);
+    expect(await inGraph(WORLDVIEW, 'Paris')).toBe(true);
+  });
+});
+
+describe('non-owner without a private graph is refused, nothing is written', () => {
+  for (const kind of KINDS) {
+    it(`sourceKind ${kind}: no userId`, async () => {
+      await expect(engine.storeFact(anna('Cologne', kind), { agentId: AGENT, sessionId: 's', isOwner: false }))
+        .rejects.toThrow(/needs a user id/);
+      expect(await store.ask('ASK { GRAPH ?g { ?s ?p "Cologne" } }')).toBe(false);
+    });
+
+    it(`sourceKind ${kind}: a guest whose id is the owner's key`, async () => {
+      await expect(engine.storeFact(selfFact(kind), { ...aliceCtx, userId: 'owner' }))
+        .rejects.toThrow(/reserved user id/);
+      expect(await store.ask(`ASK { GRAPH ?g { ?s ?p "Secret-${kind ?? 'none'}" } }`)).toBe(false);
+    });
+  }
+});
+
+describe('non-owner: ingestion and consolidation stay private', () => {
+  const parsed = {
+    facts: [{ kind: 'fact', subject: 'Anna', subjectType: 'Person', predicate: 'worksAt', object: 'Acme',
+      objectType: 'literal', confidence: 'high', sourceSpan: 'Anna works at Acme' }],
+    proposals: [], entities: [], meta: { skipped: false },
+  } as never;
+
+  it('parser facts reach only the guest; a repeated fact is consolidated into the guest\'s graph only', async () => {
+    const svc = new SemanticIngestionService(engine);
+    const em = new EpisodicMemory(store as never, AGENT);
+    for (let i = 0; i < 3; i++) {
+      const r = await svc.ingest(parsed, { ...aliceCtx, sessionId: `s${i}`, recordReassertion: true });
+      const claims = [...r.claimUris, ...r.reassertedClaims.map((c) => c.claimUri)];
+      expect(claims).toHaveLength(1);
+      await em.append({ episodeType: 'message-received', forUser: 'alice', factGraph: ALICE_GRAPH,
+        sessionId: `s${i}`, occurredAt: new Date(Date.parse('2026-09-01T10:00:00Z') + i * 86_400_000), hasClaim: claims });
+    }
+    const report = await new EpisodicConsolidation(store as never, AGENT, engine).run();
+    expect(report.qualified).toBe(1);
+    expect(await inGraph(ALICE_GRAPH, 'Acme')).toBe(true);
+    expect(await inGraph(WORLDVIEW, 'Acme')).toBe(false);
+    expect(await engine.getRecentFacts(AGENT, 50, 'bob')).not.toContain('Acme');
+  });
+
+  it('memory_store facts said to be from the user are consolidated into the guest\'s graph only', async () => {
+    const em = new EpisodicMemory(store as never, AGENT);
+    for (let i = 0; i < 3; i++) {
+      const r = await engine.storeFact(anna('Cologne', 'user'), { ...aliceCtx, sessionId: `s${i}`, recordReassertion: true });
+      await em.append({ episodeType: 'message-received', forUser: 'alice', factGraph: ALICE_GRAPH,
+        sessionId: `s${i}`, occurredAt: new Date(Date.parse('2026-09-01T10:00:00Z') + i * 86_400_000),
+        hasClaim: [(r.claimUri ?? r.reassertedClaimUri)!] });
+    }
+    const report = await new EpisodicConsolidation(store as never, AGENT, engine).run();
+    expect(report.qualified).toBe(1);
+    expect(await inGraph(ALICE_GRAPH, 'Cologne')).toBe(true);
+    expect(await inGraph(WORLDVIEW, 'Cologne')).toBe(false);
+  });
+});
+
 describe('unchanged behaviour (asserted so the change stays deliberate)', () => {
   it('owner: an agent-sourced world fact still goes to the worldview', async () => {
     await engine.storeFact(
@@ -126,19 +228,14 @@ describe('unchanged behaviour (asserted so the change stays deliberate)', () => 
     }
   });
 
-  it('non-owner: a sourceKind user third-party fact still goes to the worldview', async () => {
-    await engine.storeFact(
-      { subject: 'Anna', subjectType: 'Person', predicate: 'livesIn', object: 'Cologne',
-        objectType: 'literal', sourceKind: 'user' }, aliceCtx);
+  it('owner: a sourceKind user third-party fact goes to the worldview, visible to a guest', async () => {
+    await engine.storeFact(anna('Cologne', 'user'), ownerCtx);
     expect(await inGraph(WORLDVIEW, 'Cologne')).toBe(true);
-    expect(await inGraph(ALICE_GRAPH, 'Cologne')).toBe(false);
+    expect(await engine.getRecentFacts(AGENT, 50, 'bob')).toContain('Cologne');
   });
 
-  it('no userId: an agent-sourced fact still goes to the worldview', async () => {
-    await engine.storeFact(
-      { subject: 'Anna', subjectType: 'Person', predicate: 'livesIn', object: 'Cologne',
-        objectType: 'literal', sourceKind: 'agent' },
-      { agentId: AGENT, sessionId: 's', isOwner: false });
+  it('owner rights without a userId (vault import): the fact goes to the worldview', async () => {
+    await engine.storeFact(anna('Cologne', 'tool'), { agentId: AGENT, sessionId: 's', isOwner: true });
     expect(await inGraph(WORLDVIEW, 'Cologne')).toBe(true);
   });
 });

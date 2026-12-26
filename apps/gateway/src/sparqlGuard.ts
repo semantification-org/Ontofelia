@@ -36,8 +36,8 @@ const PRIVATE_GRAPH_PATTERN = /^urn:[^:]+:(?:inferred:)?(?:user|session):/i;
  * talking to the agent does.
  *
  * - shared vocabulary and registry: `urn:shared:{ontology,meta,shapes,world}`
- * - per agent: `worldview` (facts the agent holds as general knowledge; a
- *   non-owner's facts reach it only as `sourceKind: user` third-party facts,
+ * - per agent: `worldview` (facts the agent holds as general knowledge; only
+ *   the owner's facts reach it, a non-owner's facts stay in their own graph,
  *   see `KnowledgeEngine.resolveTargetGraph`), `schema` (learned predicate
  *   vocabulary), `inferred` (derived from the worldview only), `self`
  *   (persona and derived capabilities), `skills` (tool descriptors)

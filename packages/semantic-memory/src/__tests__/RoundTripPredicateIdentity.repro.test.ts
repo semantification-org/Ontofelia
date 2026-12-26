@@ -46,7 +46,7 @@ async function scoreTriples(store: OxigraphTestAdapter): Promise<string[]> {
 
 async function seededSource(): Promise<{ engine: KnowledgeEngine; store: OxigraphTestAdapter; dirs: string[] }> {
   const src = await newEngine();
-  const ctx = { agentId: AGENT, sessionId: 'seed', isOwner: false, ingestionRunId: 'vault-import-seed' };
+  const ctx = { agentId: AGENT, sessionId: 'seed', isOwner: true, ingestionRunId: 'vault-import-seed' };
   for (const [p, o] of [['type', 'skos:Concept'], [PRED_A, 'left'], [PRED_B, 'right']]) {
     const r = await src.engine.storeFact({
       subject: 'Alpha', subjectType: 'Concept', predicate: p, object: o,
@@ -93,7 +93,7 @@ describe('vault export -> import keeps predicate identity', () => {
     const out = mkdtempSync(join(tmpdir(), 'rtpi-out-'));
     const fresh = await newEngine();
     try {
-      const ctx = { agentId: AGENT, sessionId: 'seed', isOwner: false, ingestionRunId: 'vault-import-seed' };
+      const ctx = { agentId: AGENT, sessionId: 'seed', isOwner: true, ingestionRunId: 'vault-import-seed' };
       for (const [p, o, t] of [['type', 'skos:Concept', 'Concept'], ['livesIn', 'Berlin', 'literal'], [PRED_A, 'left', 'literal']]) {
         const r = await src.engine.storeFact({
           subject: 'Alpha', subjectType: 'Concept', predicate: p, object: o, objectType: t,

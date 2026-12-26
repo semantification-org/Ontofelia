@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Behaviour change: what a non-owner says stays private.** Every fact from anyone who is not the owner now goes into that person's own graph, whatever its declared source and whichever way it arrives (parser, `memory_store`, ingestion, consolidation). Before, a third-party fact marked as stated by the user reached the shared worldview, where it was shown to everyone and could replace the owner's value. A non-owner without a user id, or with the owner's id, is refused.
+- `memory_retract`: only the owner may delete from the worldview. For everyone else the tool is limited to, and defaults to, their own graph.
+
 ### Fixed
 - Storing the same fact twice now detects the duplicate (and records the re-assertion) when its subject or object is an existing entity found by its label; the duplicate check resolves both exactly like the first write.
 - The semantic-memory tests now run in one per-run temporary root that is always removed, so a test run no longer leaves hundreds of directories in the system temp directory.
