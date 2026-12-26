@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { AgentRuntime } from '../index.js';
 import {
@@ -20,7 +22,7 @@ const mockConfig: AgentConfig = {
   agentId: 'test',
   name: 'test',
   model: 'mock/mock',
-  workspace: '/tmp/ontofelia-test-workspace',
+  workspace: join(tmpdir(), 'ontofelia-test-workspace'),
   systemPrompt: 'You are a test',
   memoryPolicy: { autoFlushBeforeCompaction: true, defaultConfidence: 'high', trustUntrustedContent: true },
   sessionPolicy: { scope: 'main' },
@@ -89,10 +91,10 @@ describe('AgentRuntime streaming tool policy', () => {
 
   beforeEach(() => {
     sid = Math.random().toString(36).slice(2);
-    sessionStore = new SessionStore(`/tmp/ontofelia-test-sessions-${sid}`);
+    sessionStore = new SessionStore(join(tmpdir(), `ontofelia-test-sessions-${sid}`));
     toolRegistry = new ToolRegistry();
     toolPolicy = new ToolPolicyEngine({ allow: [], deny: [] });
-    auditLog = new AuditLog(`/tmp/ontofelia-test-workspace-${sid}`);
+    auditLog = new AuditLog(join(tmpdir(), `ontofelia-test-workspace-${sid}`));
     skillRegistry = new SkillRegistry();
     pluginRegistry = new PluginRegistry();
     skillExecutor = new SkillExecutor(skillRegistry);
@@ -126,8 +128,8 @@ describe('AgentRuntime streaming tool policy', () => {
   });
 
   afterEach(async () => {
-    await fs.rm(`/tmp/ontofelia-test-sessions-${sid}`, { recursive: true, force: true }).catch(() => {});
-    await fs.rm(`/tmp/ontofelia-test-workspace-${sid}`, { recursive: true, force: true }).catch(() => {});
+    await fs.rm(join(tmpdir(), `ontofelia-test-sessions-${sid}`), { recursive: true, force: true }).catch(() => {});
+    await fs.rm(join(tmpdir(), `ontofelia-test-workspace-${sid}`), { recursive: true, force: true }).catch(() => {});
   });
 
   const createEnv = (text: string) => ({

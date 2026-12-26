@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { AgentRuntime } from '../index.js';
 import type {
@@ -36,7 +38,7 @@ onto:Ontofelia onto:autonomyRule "act when the task is clear" .
 `;
 
 const mockConfig: AgentConfig = {
-  agentId: AGENT, name: 'test', model: 'mock/mock', workspace: '/tmp/ontofelia-reseed-cmd-ws',
+  agentId: AGENT, name: 'test', model: 'mock/mock', workspace: join(tmpdir(), 'ontofelia-reseed-cmd-ws'),
   systemPrompt: 'You are a test', memoryPolicy: { autoFlushBeforeCompaction: true, defaultConfidence: 'high', trustUntrustedContent: true },
   sessionPolicy: { scope: 'main' }, enabledTools: [], enabledSkills: [], channelBindings: {} as Record<ChannelType, ChannelBinding>,
   sandbox: { scope: 'off', workspaceAccess: 'rw' }, mediaMaxMb: 8, owner: 'test',
@@ -74,7 +76,7 @@ describe('/reseed-persona command', () => {
   beforeEach(async () => {
     sid = Math.random().toString(36).slice(2);
     store = new OxigraphAdapter();
-    await store.initialize({ backend: 'oxigraph', type: 'embedded', dataDir: `/tmp/reseed-cmd-${sid}`, port: 0, endpoint: '' });
+    await store.initialize({ backend: 'oxigraph', type: 'embedded', dataDir: join(tmpdir(), `reseed-cmd-${sid}`), port: 0, endpoint: '' });
     ke = new KnowledgeEngine(store, undefined, GraphRegistry.create([AGENT]));
 
     bootstrapDir = await fs.mkdtemp(path.join(os.tmpdir(), 'reseed-cmd-boot-'));
@@ -85,17 +87,17 @@ describe('/reseed-persona command', () => {
     // Sharpen the on-disk persona; the command should apply exactly this.
     await fs.writeFile(path.join(bootstrapDir, 'self.ttl'), SELF_V2, 'utf-8');
 
-    sessionStore = new SessionStore(`/tmp/reseed-cmd-sessions-${sid}`);
+    sessionStore = new SessionStore(join(tmpdir(), `reseed-cmd-sessions-${sid}`));
     toolRegistry = new ToolRegistry();
     toolPolicy = new ToolPolicyEngine({ allow: [], deny: [] });
-    auditLog = new AuditLog(`/tmp/reseed-cmd-ws-${sid}`);
+    auditLog = new AuditLog(join(tmpdir(), `reseed-cmd-ws-${sid}`));
     skillRegistry = new SkillRegistry();
     pluginRegistry = new PluginRegistry();
     skillExecutor = new SkillExecutor(skillRegistry);
   });
 
   afterEach(async () => {
-    await fs.rm(`/tmp/reseed-cmd-sessions-${sid}`, { recursive: true, force: true }).catch(() => {});
+    await fs.rm(join(tmpdir(), `reseed-cmd-sessions-${sid}`), { recursive: true, force: true }).catch(() => {});
     await fs.rm(bootstrapDir, { recursive: true, force: true }).catch(() => {});
   });
 

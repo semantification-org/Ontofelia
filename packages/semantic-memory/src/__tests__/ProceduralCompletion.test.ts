@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { TriplestoreAdapter } from '@ontofelia/core';
 import { createOxigraphTestAdapter } from './helpers/oxigraphTestAdapter.js';
 import {
@@ -23,7 +25,7 @@ async function makeStore(): Promise<TriplestoreAdapter> {
   await store.initialize({
     backend: 'oxigraph',
     type: 'embedded',
-    dataDir: `/tmp/proc-completion-${Math.random().toString(16).slice(2)}`,
+    dataDir: join(tmpdir(), `proc-completion-${Math.random().toString(16).slice(2)}`),
     port: 0,
     endpoint: '',
   });

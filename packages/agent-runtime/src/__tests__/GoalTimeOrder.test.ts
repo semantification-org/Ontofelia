@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { OxigraphAdapter, GraphRegistry, GraphUriResolver } from '@ontofelia/semantic-memory';
 import type { TriplestoreAdapter, MessageEnvelope } from '@ontofelia/core';
@@ -20,7 +22,7 @@ async function makeStore(): Promise<TriplestoreAdapter> {
   await store.initialize({
     backend: 'oxigraph',
     type: 'embedded',
-    dataDir: `/tmp/goal-time-test-${process.pid}-${Math.random().toString(16).slice(2)}`,
+    dataDir: join(tmpdir(), `goal-time-test-${process.pid}-${Math.random().toString(16).slice(2)}`),
     port: 0,
     endpoint: '',
   });

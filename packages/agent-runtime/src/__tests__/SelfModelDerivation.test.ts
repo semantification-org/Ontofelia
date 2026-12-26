@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, afterEach } from 'vitest';
 import type { ToolContext, ToolDefinition, ToolAuditEntry, ToolCategory, TriplestoreAdapter, MessageEnvelope } from '@ontofelia/core';
 import { ToolRegistry, AuditLog } from '@ontofelia/tools';
@@ -44,7 +46,7 @@ async function makeStore(): Promise<TriplestoreAdapter> {
   const store = new OxigraphAdapter();
   await store.initialize({
     backend: 'oxigraph', type: 'embedded',
-    dataDir: `/tmp/self-derivation-${process.pid}-${Math.random().toString(16).slice(2)}`, port: 0, endpoint: '',
+    dataDir: join(tmpdir(), `self-derivation-${process.pid}-${Math.random().toString(16).slice(2)}`), port: 0, endpoint: '',
   });
   return store;
 }

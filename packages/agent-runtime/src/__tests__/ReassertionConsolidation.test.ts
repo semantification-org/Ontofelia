@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { AgentRuntime } from '../index.js';
 import { CycleManager } from '../cognitive/CycleManager.js';
@@ -47,7 +49,7 @@ class MockProvider implements ProviderAdapter {
 }
 
 const config: AgentConfig = {
-  agentId: AGENT, name: 'test', model: 'mock/mock', workspace: '/tmp/ontofelia-reassert-ws',
+  agentId: AGENT, name: 'test', model: 'mock/mock', workspace: join(tmpdir(), 'ontofelia-reassert-ws'),
   systemPrompt: 'You are a test', memoryPolicy: { autoFlushBeforeCompaction: true, defaultConfidence: 'high', trustUntrustedContent: true },
   // One session per channel: three channels are three independent sessions.
   sessionPolicy: { scope: 'per-channel-peer' }, enabledTools: [], enabledSkills: [], channelBindings: {} as Record<ChannelType, ChannelBinding>,
@@ -83,7 +85,7 @@ describe('a restated fact through the real ingestion path', () => {
     runtime = new AgentRuntime(
       AGENT, config, new MockProvider(parsed), new SessionStore(sessDir),
       new ToolRegistry(), new ToolPolicyEngine({ allow: [], deny: [] }),
-      new AuditLog(`/tmp/reassert-ws-${Math.random().toString(36).slice(2)}`), new SkillRegistry(),
+      new AuditLog(join(tmpdir(), `reassert-ws-${Math.random().toString(36).slice(2)}`)), new SkillRegistry(),
       new SkillExecutor(new SkillRegistry()), new PluginRegistry(), undefined, ke, undefined,
     );
   }

@@ -3,6 +3,8 @@
  * host tool: it is neither advertised nor executed, even when the LLM names it
  * and even when the tool is on the allow-list. The owner keeps it.
  */
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { AgentRuntime } from '../index.js';
 import {
@@ -17,7 +19,7 @@ import { PluginRegistry } from '@ontofelia/plugins';
 import * as fs from 'fs/promises';
 
 const mockConfig: AgentConfig = {
-  agentId: 'test', name: 'test', model: 'mock/mock', workspace: '/tmp/ontofelia-nonowner-workspace',
+  agentId: 'test', name: 'test', model: 'mock/mock', workspace: join(tmpdir(), 'ontofelia-nonowner-workspace'),
   systemPrompt: 'You are a test', memoryPolicy: { autoFlushBeforeCompaction: true, defaultConfidence: 'high', trustUntrustedContent: true },
   sessionPolicy: { scope: 'main' }, enabledTools: [], enabledSkills: [], channelBindings: {} as Record<ChannelType, ChannelBinding>,
   sandbox: { scope: 'off', workspaceAccess: 'rw' }, mediaMaxMb: 8, owner: 'test',
@@ -79,13 +81,13 @@ describe('host tools for an approved non-owner on Telegram', () => {
     for (const t of Object.values(tools)) registry.register(t.tool);
   });
   afterEach(async () => {
-    await fs.rm(`/tmp/ontofelia-nonowner-sessions-${sid}`, { recursive: true, force: true }).catch(() => {});
+    await fs.rm(join(tmpdir(), `ontofelia-nonowner-sessions-${sid}`), { recursive: true, force: true }).catch(() => {});
   });
 
   // All three on the allow-list: the owner runs exec without an approval round trip.
   const runtimeFor = (provider: ProviderAdapter) => new AgentRuntime(
-    'test', mockConfig, provider, new SessionStore(`/tmp/ontofelia-nonowner-sessions-${sid}`), registry,
-    new ToolPolicyEngine({ allow: ['exec', 'fs_read', 'datetime'], deny: [] }), new AuditLog(`/tmp/ontofelia-nonowner-workspace-${sid}`),
+    'test', mockConfig, provider, new SessionStore(join(tmpdir(), `ontofelia-nonowner-sessions-${sid}`)), registry,
+    new ToolPolicyEngine({ allow: ['exec', 'fs_read', 'datetime'], deny: [] }), new AuditLog(join(tmpdir(), `ontofelia-nonowner-workspace-${sid}`)),
     new SkillRegistry(), new SkillExecutor(new SkillRegistry()), new PluginRegistry(),
   );
 

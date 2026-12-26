@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { OxigraphAdapter, GraphRegistry, type EntityFact } from '@ontofelia/semantic-memory';
 import type { TriplestoreAdapter, MessageEnvelope } from '@ontofelia/core';
 import { CycleManager, type RunCycleOptions, type ToolEpisodeEvent } from '../cognitive/CycleManager.js';
@@ -20,7 +22,7 @@ const ROME = 'urn:ontofelia:entity:rome';
 const ATTN = { theta: 0.5, capacity: 200 };
 
 export async function makeStore(
-  dataDir = `/tmp/persist-scenario-${process.pid}-${Math.random().toString(16).slice(2)}`,
+  dataDir = join(tmpdir(), `persist-scenario-${process.pid}-${Math.random().toString(16).slice(2)}`),
 ): Promise<TriplestoreAdapter> {
   const store = new OxigraphAdapter();
   await store.initialize({

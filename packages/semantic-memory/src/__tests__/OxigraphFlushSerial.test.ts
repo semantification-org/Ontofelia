@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { promises as fs } from 'node:fs';
 import { OxigraphAdapter } from '../adapters/OxigraphAdapter.js';
 
 describe('OxigraphAdapter concurrent writers', () => {
   it('overlapping updates all succeed and the persisted file holds every write', async () => {
-    const dataDir = `/tmp/oxi-flush-${Math.random().toString(16).slice(2)}`;
+    const dataDir = join(tmpdir(), `oxi-flush-${Math.random().toString(16).slice(2)}`);
     const store = new OxigraphAdapter();
     await store.initialize({ backend: 'oxigraph', type: 'embedded', dataDir, port: 0, endpoint: '' });
     const n = 25;
