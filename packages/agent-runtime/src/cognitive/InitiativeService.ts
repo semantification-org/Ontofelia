@@ -28,6 +28,7 @@ import { OWNER_USER_KEY, createLogger, type MessageEnvelope, type TriplestoreAda
 import { EpisodicMemory, GraphRegistry, GraphUriResolver } from '@ontofelia/semantic-memory';
 import { CognitiveConfig } from './CognitiveConfig.js';
 import { GoalStack, addIso8601Duration, type Goal } from './GoalStack.js';
+import { neutraliseQuoted } from './untrustedText.js';
 import { directGoalEpisodeSink } from './GoalEpisodes.js';
 
 const COGT = 'urn:shared:ontology#cog/';
@@ -532,8 +533,10 @@ export class InitiativeService {
       goal.deadline && Date.parse(goal.deadline) - now.getTime() <= 86_400_000
         ? 'deadline approaching'
         : 'scheduled wake due';
+    // The label goes between double quotes: one line, and no quote that could close them.
+    const label = neutraliseQuoted(goal.goalLabel, 2000).replace(/["\u201c\u201d\u201e]/g, "'");
     const text =
-      `Initiative wake. Goal "${goal.goalLabel}" (${goal.uri}) is due for autonomous work: ${why}. ` +
+      `Initiative wake. Goal "${label}" (${goal.uri}) is due for autonomous work: ${why}. ` +
       `You are running unattended and your output is not shown to anyone. Make progress on this goal, ` +
       `update its status/next step, and only reach the owner if the matter is urgent.`;
     return {

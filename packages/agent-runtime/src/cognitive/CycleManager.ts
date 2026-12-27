@@ -527,6 +527,8 @@ function isConstraintDenial(e: Pick<ToolEpisodeEvent, 'denialClass'>): boolean {
 const SELF_SALIENCE = { capability: 0.7, restrictedTool: 0.8, constraint: 0.9 } as const;
 /** Longest label / tool name rendered into the `[Self]` block, in characters. */
 const SELF_LABEL_MAX = 120;
+/** Bound for goal text rendered into the prompt: the write limit of a goal text, so real text is not cut. */
+const GOAL_TEXT_MAX = 2000;
 const SELF_NAME_MAX = 60;
 /** At most this many derived tool capabilities are rendered per turn. */
 const SELF_TOOL_CAP = 8;
@@ -1526,8 +1528,9 @@ export class CycleManager {
       const parent = await gs.get(cur.parentGoal);
       if (!parent) break;
       seen.add(parent.uri);
-      const shortType = parent.goalType.split('/').pop() ?? parent.goalType;
-      out.push({ uri: parent.uri, text: `${parent.goalLabel} (type: ${shortType})`, salience: goalSalience(depth) });
+      const shortType = neutraliseQuoted(parent.goalType.split('/').pop() ?? parent.goalType, GOAL_TEXT_MAX);
+      const label = neutraliseQuoted(parent.goalLabel, GOAL_TEXT_MAX);
+      out.push({ uri: parent.uri, text: `${label} (type: ${shortType})`, salience: goalSalience(depth) });
       cur = parent;
     }
     return out;
@@ -1678,15 +1681,21 @@ export class CycleManager {
     return { userId: cogUserKey(envelope.sender), isOwner: envelope.sender?.isOwner === true };
   }
 
-  /** Phase 4 — render the active goal as an `[Active goal]` prompt section. */
+  /**
+   * Phase 4 — render the active goal as an `[Active goal]` prompt section. Goal
+   * text may carry untrusted text, so each field is neutralised to one inert line here.
+   */
   private renderActiveGoal(goal: Goal): string {
-    const shortType = goal.goalType.split('/').pop() ?? goal.goalType;
+    const shortType = neutraliseQuoted(goal.goalType.split('/').pop() ?? goal.goalType, GOAL_TEXT_MAX);
+    const label = neutraliseQuoted(goal.goalLabel, GOAL_TEXT_MAX) || '(unlabelled goal)';
     const lines = [
       '[Active goal]',
-      `- ${goal.goalLabel} (type: ${shortType}, priority: ${goal.priority})`,
+      `- ${label} (type: ${shortType}, priority: ${goal.priority})`,
     ];
-    if (goal.successCriterion) lines.push(`- Success criterion: ${goal.successCriterion}`);
-    if (goal.currentStep) lines.push(`- Current step: ${goal.currentStep}`);
+    const criterion = goal.successCriterion ? neutraliseQuoted(goal.successCriterion, GOAL_TEXT_MAX) : '';
+    const step = goal.currentStep ? neutraliseQuoted(goal.currentStep, GOAL_TEXT_MAX) : '';
+    if (criterion) lines.push(`- Success criterion: ${criterion}`);
+    if (step) lines.push(`- Current step: ${step}`);
     return lines.join('\n');
   }
 
