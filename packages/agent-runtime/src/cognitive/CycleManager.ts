@@ -86,7 +86,7 @@ import { classifySatisfaction } from './Satisfaction.js';
 import { defaultArgRedactionRules, redactToolArgs, type MaskedArg } from './ArgRedaction.js';
 import type { ArgDigestKeySource } from './ArgDigestKey.js';
 import { CognitiveConfig } from './CognitiveConfig.js';
-import { neutraliseQuoted } from './untrustedText.js';
+import { neutraliseInline, neutraliseQuoted } from './untrustedText.js';
 import {
   comprehend,
   type ComprehensionResult,
@@ -1528,8 +1528,8 @@ export class CycleManager {
       const parent = await gs.get(cur.parentGoal);
       if (!parent) break;
       seen.add(parent.uri);
-      const shortType = neutraliseQuoted(parent.goalType.split('/').pop() ?? parent.goalType, GOAL_TEXT_MAX);
-      const label = neutraliseQuoted(parent.goalLabel, GOAL_TEXT_MAX);
+      const shortType = neutraliseInline(parent.goalType.split('/').pop() ?? parent.goalType, GOAL_TEXT_MAX);
+      const label = neutraliseInline(parent.goalLabel, GOAL_TEXT_MAX);
       out.push({ uri: parent.uri, text: `${label} (type: ${shortType})`, salience: goalSalience(depth) });
       cur = parent;
     }
@@ -1686,14 +1686,14 @@ export class CycleManager {
    * text may carry untrusted text, so each field is neutralised to one inert line here.
    */
   private renderActiveGoal(goal: Goal): string {
-    const shortType = neutraliseQuoted(goal.goalType.split('/').pop() ?? goal.goalType, GOAL_TEXT_MAX);
-    const label = neutraliseQuoted(goal.goalLabel, GOAL_TEXT_MAX) || '(unlabelled goal)';
+    const shortType = neutraliseInline(goal.goalType.split('/').pop() ?? goal.goalType, GOAL_TEXT_MAX);
+    const label = neutraliseInline(goal.goalLabel, GOAL_TEXT_MAX) || '(unlabelled goal)';
     const lines = [
       '[Active goal]',
       `- ${label} (type: ${shortType}, priority: ${goal.priority})`,
     ];
-    const criterion = goal.successCriterion ? neutraliseQuoted(goal.successCriterion, GOAL_TEXT_MAX) : '';
-    const step = goal.currentStep ? neutraliseQuoted(goal.currentStep, GOAL_TEXT_MAX) : '';
+    const criterion = goal.successCriterion ? neutraliseInline(goal.successCriterion, GOAL_TEXT_MAX) : '';
+    const step = goal.currentStep ? neutraliseInline(goal.currentStep, GOAL_TEXT_MAX) : '';
     if (criterion) lines.push(`- Success criterion: ${criterion}`);
     if (step) lines.push(`- Current step: ${step}`);
     return lines.join('\n');

@@ -8,7 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
-- **Goal text can no longer open a section in the agent's instructions.** The label, success criterion and current step of a goal are now put into the prompt as one line each, without section headings. Before, a goal made from a conflicting fact copied the fact unchanged, so a line break and a fake heading in it looked like a part of the agent's own instructions. The same holds for the text that wakes the agent for a goal. Goals already stored are covered.
+- **Goal text can no longer open a section in the agent's instructions.** The label, success criterion and current step of a goal are now put into the prompt as one line each, without section headings. A leading sign (`-5 kg`, `> 100 visitors`) is kept. Before, a goal made from a conflicting fact copied the fact unchanged, so a line break and a fake heading in it looked like a part of the agent's own instructions. The same holds for the text that wakes the agent for a goal. Goals already stored are covered.
+- **Quoted text:** a section heading split by a line break inside its brackets is now also removed from recalled facts, earlier messages and notes.
 
 ## [0.1.1] - 2026-12-26
 

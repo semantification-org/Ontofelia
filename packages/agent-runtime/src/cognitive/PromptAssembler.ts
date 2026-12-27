@@ -60,7 +60,7 @@
  */
 
 import { projectGlobalWorkspace, DEFAULT_THETA, type BufferName } from './WorkingMemory.js';
-import { neutraliseLine, neutraliseQuoted } from './untrustedText.js';
+import { neutraliseInline, neutraliseLine, neutraliseQuoted } from './untrustedText.js';
 import { CHURN_ENTRY_KIND, CHURN_NOTE_TEXT, UNKNOWN_NUDGE_ENTRY_KIND, UNKNOWN_NUDGE_TEXT } from './Metacognition.js';
 
 /** Largest salience-≥θ items per block (see the table above). */
@@ -172,7 +172,7 @@ function renderSelf(items: WorkspaceEntry[]): string {
 function renderGoal(items: WorkspaceEntry[]): string {
   const [top, ...parents] = items;
   const lines = ['[Active goal]', top.text];
-  for (const p of parents) lines.push(`- Parent goal: ${neutraliseQuoted(p.text.split('\n')[0], MAX_QUOTED_LINE)}`);
+  for (const p of parents) lines.push(`- Parent goal: ${neutraliseInline(p.text.split('\n')[0], MAX_QUOTED_LINE)}`);
   return lines.join('\n');
 }
 
