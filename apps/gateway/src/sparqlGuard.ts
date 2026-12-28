@@ -25,10 +25,10 @@ import { GraphUriResolver, SHARED_GRAPHS } from '@ontofelia/semantic-memory';
 
 /**
  * Graph IRI shapes that are reported as "private" in the error message (any
- * agent id): per-user, per-user-inferred and per-session graphs. The refusal
+ * agent id): per-user, per-user-inferred, per-user-schema and per-session graphs. The refusal
  * itself comes from the allowlist; this only picks the clearer message.
  */
-const PRIVATE_GRAPH_PATTERN = /^urn:[^:]+:(?:inferred:)?(?:user|session):/i;
+const PRIVATE_GRAPH_PATTERN = /^urn:[^:]+:(?:(?:inferred|schema):)?(?:user|session):/i;
 
 /**
  * The graphs the HTTP endpoint may read: exactly those that the agent already
@@ -39,7 +39,8 @@ const PRIVATE_GRAPH_PATTERN = /^urn:[^:]+:(?:inferred:)?(?:user|session):/i;
  * - per agent: `worldview` (facts the agent holds as general knowledge; only
  *   the owner's facts reach it, a non-owner's facts stay in their own graph,
  *   see `KnowledgeEngine.resolveTargetGraph`), `schema` (learned predicate
- *   vocabulary), `inferred` (derived from the worldview only), `self`
+ *   vocabulary of the owner; a non-owner's predicates live in their own
+ *   `schema:user:` graph, which is not on this list), `inferred` (derived from the worldview only), `self`
  *   (persona and derived capabilities), `skills` (tool descriptors)
  *
  * Everything else is refused, including every graph that holds user-derived
@@ -47,7 +48,7 @@ const PRIVATE_GRAPH_PATTERN = /^urn:[^:]+:(?:inferred:)?(?:user|session):/i;
  * `urn:shared:{claims,evidence}`, `setup` (digest items carry model-written
  * text, also from non-owner sessions), `cog:episodic`, `cog:procedural`,
  * `cog:meta`, `cog:goals:*`, `cog:cycles:*`, `cog:working:*`, and all
- * `user:`, `inferred:user:` and `session:` graphs.
+ * `user:`, `schema:user:`, `inferred:user:` and `session:` graphs.
  */
 export function httpReadableGraphs(agentIds: Iterable<string>): ReadonlySet<string> {
   const graphs = new Set<string>([

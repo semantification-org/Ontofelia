@@ -56,6 +56,7 @@ export type GraphRole =
   | 'evidence' // urn:<agent>:evidence
   | 'worldview' // urn:<agent>:worldview
   | 'schema' // urn:<agent>:schema — agent-local predicate definitions
+  | 'schema-user' // urn:<agent>:schema:user:<userId> — parameterised, per-user predicate definitions
   | 'ontology' // urn:<agent>:ontology — the agent's approved ontology version
   | 'conflicts' // urn:<agent>:conflicts
   | 'inferred' // urn:<agent>:inferred — reasoner materialization target
@@ -176,6 +177,7 @@ export class GraphRegistry {
     for (const agentId of this.agents) {
       patterns.push(`urn:${agentId}:user:<userId>`);
       patterns.push(`urn:${agentId}:inferred:user:<userId>`);
+      patterns.push(`urn:${agentId}:schema:user:<userId>`);
       patterns.push(`urn:${agentId}:session:<sessionId>`);
       patterns.push(`urn:${agentId}:cog:working:<sessionId>:<cycleId>`);
       patterns.push(`urn:${agentId}:cog:goals:<sessionId>`);
@@ -215,6 +217,15 @@ export class GraphRegistry {
       const [, agentId] = inferredUser;
       return this.agents.has(agentId)
         ? { uri: graphUri, role: 'inferred-user', agentId, parameterised: true }
+        : null;
+    }
+
+    // Per-user schema extension: urn:<agent>:schema:user:<id>.
+    const schemaUser = /^urn:([a-z][a-z0-9_-]*):schema:user:(.+)$/.exec(graphUri);
+    if (schemaUser) {
+      const [, agentId] = schemaUser;
+      return this.agents.has(agentId)
+        ? { uri: graphUri, role: 'schema-user', agentId, parameterised: true }
         : null;
     }
 

@@ -973,7 +973,10 @@ If a greeting or onboarding template is written in another language, translate a
       let parseResult: SemanticParseResult | undefined;
       if (this.semanticParser && this.ontologyContextProvider) {
         try {
-          const ontologyContext = await this.ontologyContextProvider.getCompact();
+          const ontologyContext = await this.ontologyContextProvider.getCompact(
+            // Same userId the ingestion below stores this sender's facts under.
+            envelope.sender.isOwner === true ? undefined : envelope.sender.id,
+          );
           const parserInput = documentText
             ? `${textContent}\n\n[Attached document content]\n${documentText}`
             : textContent;

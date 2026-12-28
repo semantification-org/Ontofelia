@@ -9,6 +9,7 @@
 
 import { TriplestoreAdapter } from '@ontofelia/core';
 import { SHARED_GRAPHS, GraphUriResolver } from '../utils/GraphUriResolver.js';
+import { sparqlIri } from '../utils/SparqlSyntax.js';
 import type { OntologyContext } from './SemanticParser.js';
 
 /**
@@ -42,13 +43,16 @@ export class OntologyContextProvider {
 
   /**
    * Load a compact ontology context from the shared TBox AND the agent's
-   * local schema graph. Falls back to defaults if the triplestore is down.
+   * local schema graph. With `userId` the user's own schema graph (predicates
+   * a non-owner introduced) is listed too; without it only the shared ones.
+   * Nothing is cached across calls, so one user's names never reach another.
+   * Falls back to defaults if the triplestore is down.
    */
-  async getCompact(): Promise<OntologyContext> {
+  async getCompact(userId?: string): Promise<OntologyContext> {
     try {
       const [classes, properties] = await Promise.all([
         this.loadClasses(),
-        this.loadProperties(),
+        this.loadProperties(userId),
       ]);
 
       return {
@@ -113,9 +117,12 @@ export class OntologyContextProvider {
    *      domain/range yet) registered when the parser emitted a brand-new
    *      predicate. Including them prevents the parser from re-inventing the
    *      same predicate on every turn with slightly different spelling.
+   *      With a `userId`, that user's own schema graph is read as well.
    */
-  private async loadProperties(): Promise<OntologyContext['properties']> {
-    const schemaGraph = GraphUriResolver.getSchemaGraph(this.agentId);
+  private async loadProperties(userId?: string): Promise<OntologyContext['properties']> {
+    const schemaValues = GraphUriResolver.getReadableSchemaGraphs(this.agentId, userId)
+      .map(g => sparqlIri(g)) // the user graph embeds the sender id
+      .join(' ');
     const query = `
       PREFIX owl: <http://www.w3.org/2002/07/owl#>
       PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
@@ -132,7 +139,8 @@ export class OntologyContextProvider {
             OPTIONAL { ?prop rdfs:range ?rangeClass . ?rangeClass rdfs:label ?range }
           }
         } UNION {
-          GRAPH <${schemaGraph}> {
+          VALUES ?sg { ${schemaValues} }
+          GRAPH ?sg {
             ?prop a rdf:Property .
             OPTIONAL { ?prop rdfs:label ?label }
           }

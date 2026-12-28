@@ -362,6 +362,17 @@ The corresponding fact is written normally and immediately accepted into its
 target graph (e.g. `urn:<agent>:user:<ID>`), with a `core:Claim` in
 `urn:<agent>:claims` — exactly like a fact with an already-known predicate.
 
+#### `urn:<agent>:schema:user:<ID>` – a non-owner's own schema extension
+
+The name of a predicate can be as private as the fact that uses it. A predicate
+that a non-owner introduces is therefore registered in that user's own graph
+`urn:<agent>:schema:user:<ID>`, not in `urn:<agent>:schema`, which every user
+can read. The owner's new predicates still go to `urn:<agent>:schema`. A
+predicate lookup by label searches the user's own graph first, then the shared
+sources; the user can read only their own such graph, and it is not readable
+through the HTTP SPARQL endpoint. It is deliberately not the user graph itself,
+where a predicate label would be taken for an entity label.
+
 #### `urn:<agent>:conflicts` – detected contradictions
 
 A standalone graph. Conflicts are not annotations but standalone objects with
@@ -433,6 +444,7 @@ urn:shared:evidence           evidence for public consensus facts
 ├── urn:ontofelia:evidence     evidence / source material
 ├── urn:ontofelia:worldview    individual world knowledge
 ├── urn:ontofelia:schema       agent-local predicate definitions
+├── urn:ontofelia:schema:user:* a non-owner's own predicate definitions
 ├── urn:ontofelia:ontology     the agent's approved ontology version (mirror of the active version file)
 ├── urn:ontofelia:conflicts    detected contradictions
 ├── urn:ontofelia:session:*    conversation context (short-lived)
@@ -704,7 +716,8 @@ The `SemanticIngestionService` writes every fact extracted by the
    whatever its subject or `sourceKind`. The write-protected `self` is never a
    target.
 2. **New predicates:** a predicate not yet in `urn:shared:ontology` is registered
-   in the agent-local `urn:<agent>:schema` — the shared TBox stays admin-only.
+   in the agent-local `urn:<agent>:schema` (a non-owner's in their own
+   `urn:<agent>:schema:user:<ID>`) — the shared TBox stays admin-only.
    The fact is usable immediately regardless.
 3. **Claim/Evidence:** a `core:Claim` with `status "accepted"` is created in
    `urn:<agent>:claims`, the associated `core:Evidence` in `urn:<agent>:evidence`.
@@ -1017,7 +1030,7 @@ For shared facts the same pattern applies with `urn:shared:world`,
 5. **Migrate self-model:** merge `soul` + `identity` → `urn:ontofelia:self`
 6. **SemanticIngestionService:** route to the target graph (the owner's facts to user/worldview, everyone else's to their own user graph); every fact is accepted immediately
 7. **ClaimProvenanceService + EvidenceStore:** write claims and evidence into separate graphs
-8. **Agent schema graph:** register new predicates in `urn:<agent>:schema`, keep `urn:shared:ontology` admin-only
+8. **Agent schema graph:** register new predicates in `urn:<agent>:schema` (a non-owner's in `urn:<agent>:schema:user:<ID>`), keep `urn:shared:ontology` admin-only
 9. **SHACL/shape validation:** check against `urn:shared:shapes` before every write
 10. **Conflict detection + belief revision:** detect contradictions over accepted claims → `urn:<agent>:conflicts`, resolve via `status "superseded"`
 11. **Multi-agent consolidation:** weighted claim/evidence comparison → `shared:world` promotion

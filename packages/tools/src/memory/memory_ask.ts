@@ -65,8 +65,13 @@ export class MemoryAskTool implements ToolDefinition {
     // graph. Another user's private graph is never queried.
     const factGraphs = [GraphUriResolver.getWorldviewGraph(agentId)];
     if (context.senderId) factGraphs.push(GraphUriResolver.getUserGraph(agentId, context.senderId));
-    // Labels may additionally come from the shared ontology and the schema graph.
-    const labelGraphs = [...factGraphs, SHARED_GRAPHS.ONTOLOGY, GraphUriResolver.getSchemaGraph(agentId)];
+    // Labels may additionally come from the shared ontology, the shared schema
+    // graph and the acting user's own schema graph (predicates they introduced).
+    const labelGraphs = [
+      ...factGraphs,
+      SHARED_GRAPHS.ONTOLOGY,
+      ...GraphUriResolver.getReadableSchemaGraphs(agentId, context.senderId || undefined),
+    ];
     // Every graph IRI is validated up front (the user graph embeds the sender
     // id), so `values` below can never emit an unsafe term.
     try {

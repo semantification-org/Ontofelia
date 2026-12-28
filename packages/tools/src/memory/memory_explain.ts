@@ -49,7 +49,8 @@ export class MemoryExplainTool implements ToolDefinition {
     // Provenance is modelled as core:Claim objects in the claims graph; the
     // raw source text lives in the evidence graph (linked via hasEvidence).
     // Labels come from the worldview, the acting user's own graph, the shared
-    // ontology and the schema graph — never from another user's graph.
+    // ontology, the schema graph and the acting user's own schema graph — never
+    // from another user's graph.
     // Claims are restricted to those asserted in the worldview or the acting
     // user's own graph (a rejected claim records its graph as targetGraph).
     const factGraphs = [
@@ -59,7 +60,7 @@ export class MemoryExplainTool implements ToolDefinition {
     const labelGraphs = [
       ...factGraphs,
       SHARED_GRAPHS.ONTOLOGY,
-      GraphUriResolver.getSchemaGraph(context.agentId),
+      ...GraphUriResolver.getReadableSchemaGraphs(context.agentId, context.senderId || undefined),
     ];
     // Every graph IRI is validated (the user graph embeds the sender id).
     let claimGraphValues: string;

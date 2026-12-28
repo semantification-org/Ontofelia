@@ -51,6 +51,7 @@ const REFUSED: Array<[string, string]> = [
   ['user', R.getUserGraph(AGENT, 'owner')],
   ['user (non-owner)', R.getUserGraph(AGENT, 'userb')],
   ['inferred user', R.getUserInferredGraph(AGENT, 'userb')],
+  ['schema user', R.getUserSchemaGraph(AGENT, 'userb')],
   ['session', R.getSessionGraph(AGENT, 'sess1')],
   ['unknown graph', 'urn:ontofelia:not-a-registered-graph'],
   ['other agent claims', R.getClaimsGraph('other')],

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **The name of a predicate a non-owner introduced stays private.** In 0.1.1 and earlier, when a person who is not the owner told the agent a fact with a predicate the agent did not know yet (for example `hasSecretIllness`), the fact was stored privately but the predicate's name was registered in the shared schema graph `urn:<agent>:schema`. Every user could read it there: through `memory_sparql`, `ontology_inspect`, the parser prompt and the HTTP SPARQL endpoint. Now a non-owner's new predicate is registered in that user's own graph `urn:<agent>:schema:user:<userId>`. Only that user can read it, and it is not exposed through the HTTP SPARQL endpoint. A predicate registered by the owner, or defined in the shared ontology, is still shared and is reused.
+
+### Upgrading
+- **Names registered before the update stay in `urn:<agent>:schema`; nothing is cleaned up automatically.** To check, read that graph (`GET /api/knowledge/graphs` lists it) and look for predicate names that only a non-owner could have introduced.
+
 ## [0.1.1] - 2026-12-26
 
 Security release. **Update if anyone other than the owner can talk to your agent**: an approved

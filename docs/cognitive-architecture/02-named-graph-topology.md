@@ -273,6 +273,7 @@ export type GraphRole =
   | 'claims' | 'evidence'
   | 'worldview' | 'schema' | 'conflicts' | 'inferred'
   | 'inferred-user'   // urn:<agent>:inferred:user:<userId> (in the code, not part of this concept)
+  | 'schema-user'     // urn:<agent>:schema:user:<userId> (in the code, not part of this concept)
   | 'user' | 'session'
   // NEW:
   | 'cog-episodic'      // urn:<agent>:cog:episodic

@@ -22,6 +22,7 @@ export class MemorySparqlTool implements ToolDefinition {
           '<urn:shared:ontology> = TBox classes/properties; ' +
           '<urn:shared:meta>, <urn:shared:shapes>, <urn:shared:world> = shared vocabulary and registry; ' +
           '<urn:ontofelia:schema> = agent-local schema extension; ' +
+          '<urn:ontofelia:schema:user:USERID> = predicates the current user introduced (USERID is the current sender); ' +
           '<urn:ontofelia:worldview> = validated world knowledge; ' +
           '<urn:ontofelia:user:USERID> = facts about the current user only (USERID is the current sender); ' +
           '<urn:ontofelia:session:SESSIONID> = the current session only; ' +

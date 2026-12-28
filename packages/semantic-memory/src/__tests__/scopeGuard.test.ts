@@ -16,6 +16,19 @@ describe('getQueryableGraphScope / checkSparqlScope', () => {
     expect(scope.allowedGraphs).not.toContain('urn:maia:user:bob');
   });
 
+  it('allows the sender\'s own schema graph, never another user\'s', () => {
+    for (const isOwner of [true, false]) {
+      const s = getQueryableGraphScope('maia', { userId: 'alice', sessionId: 's1', isOwner });
+      expect(s.allowedGraphs).toContain('urn:maia:schema');
+      expect(s.allowedGraphs).toContain('urn:maia:schema:user:alice');
+      expect(s.allowedGraphs).not.toContain('urn:maia:schema:user:bob');
+      expect(checkSparqlScope('SELECT * WHERE { GRAPH <urn:maia:schema:user:bob> { ?s ?p ?o } }', s).ok).toBe(false);
+    }
+    const anon = getQueryableGraphScope('maia', {});
+    expect(anon.allowedGraphs).toContain('urn:maia:schema');
+    expect(anon.allowedGraphs.some((g) => g.startsWith('urn:maia:schema:user:'))).toBe(false);
+  });
+
   it('without a user or session, no private graph is allowed', () => {
     const s = getQueryableGraphScope('maia', {});
     expect(s.allowedGraphs.some((g) => g.includes(':user:') || g.includes(':session:'))).toBe(false);
