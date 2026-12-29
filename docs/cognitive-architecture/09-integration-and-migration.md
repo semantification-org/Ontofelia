@@ -312,7 +312,7 @@ Setup keys that are **not** feature flags (same config subject, same graph):
 | `argRedactionRules` | JSON literal | built-in rules | Extra key and value patterns for argument redaction; can only add to the built-ins. |
 | `salienceThreshold` | number 0..1 | `0.5` | θ of the global workspace. |
 | `recalledTokenCap` | integer | `600` | Cap of the recalled block, in estimated tokens. |
-| `promptTokenCap` | integer | `1200` | Cap of all cognitive prompt blocks together. |
+| `promptTokenCap` | integer | `1200` | Cap of all cognitive prompt blocks together; the goal block is never cut. |
 | `workingMemoryCapacity` | integer 1..10000 | `200` | Entries per cycle graph. |
 | `goalSupersedeAfterTurns` | integer 1..1000 | `10` | With the goal stack on: turns after which a competition loser that was neither chosen nor touched is abandoned. |
 | `consolidationMinEpisodes` | integer 1..100 | `3` | Episodes needed to promote a fact, or choices needed to promote a preference. |

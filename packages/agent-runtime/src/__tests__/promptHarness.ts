@@ -39,6 +39,13 @@ export const envelope = (text: string, sender: Sender = ALICE): MessageEnvelope 
   sender, timestamp: new Date().toISOString(), text, mentions: [], attachments: [],
 } as MessageEnvelope);
 
+export interface Hold {
+  release: () => void;
+  passNew: () => void;
+  /** How many writes wait right now. */
+  held: () => number;
+}
+
 export interface Probe {
   writes: () => number;
   /** One entry per answer call: the system prompt and the writes counted before it. */
@@ -83,6 +90,10 @@ export interface Env {
   em: EpisodicMemory;
   probe: Probe;
   updates: string[];
+  /** Every read the store served after the setup, in order. */
+  queries: string[];
+  /** Holds every store write issued from now on until `release`; `passNew` lets writes issued later go through. */
+  hold: () => Hold;
   dirs: string[];
 }
 
@@ -111,6 +122,8 @@ export async function makeEnv(opts: {
   tools?: Array<{ name: string; fails?: boolean; category?: ToolCategory; description?: string }>;
   /** Tool names on the policy's deny list (they stay registered). */
   deny?: string[];
+  /** The session policy scope of the runtime; defaults to 'main'. */
+  sessionScope?: AgentConfig['sessionPolicy']['scope'];
 } = {}): Promise<Env> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'prompt-store-'));
   const sessDir = await fs.mkdtemp(path.join(os.tmpdir(), 'prompt-sess-'));
@@ -118,11 +131,35 @@ export async function makeEnv(opts: {
   const raw = new OxigraphAdapter();
   await raw.initialize({ backend: 'oxigraph', type: 'embedded', dataDir: dir, port: 0, endpoint: '' });
   const updates: string[] = [];
+  const queries: string[] = [];
   let counting = false;
+  let gate: Promise<void> | undefined;
+  let waiting = 0;
+  const hold = (): Hold => {
+    let open!: () => void;
+    const mine = new Promise<void>((r) => { open = r; });
+    gate = mine;
+    return {
+      release: () => { if (gate === mine) gate = undefined; open(); },
+      passNew: () => { if (gate === mine) gate = undefined; },
+      held: () => waiting,
+    };
+  };
   const store = new Proxy(raw, {
     get(target, prop, recv) {
       if (prop === 'update') {
-        return async (sparql: string) => { if (counting) updates.push(sparql); return target.update(sparql); };
+        return async (sparql: string) => {
+          if (counting) updates.push(sparql);
+          const g = gate;
+          if (g) { waiting++; try { await g; } finally { waiting--; } }
+          return target.update(sparql);
+        };
+      }
+      if (prop === 'query') {
+        return async (sparql: string, ...rest: unknown[]) => {
+          if (counting) queries.push(sparql);
+          return (target.query as (...a: unknown[]) => Promise<unknown>)(sparql, ...rest);
+        };
       }
       const v = Reflect.get(target, prop, recv);
       return typeof v === 'function' ? v.bind(target) : v;
@@ -146,13 +183,13 @@ export async function makeEnv(opts: {
   }
   const toolNames = (opts.tools ?? []).map((t) => t.name);
   const runtime = new AgentRuntime(
-    AGENT, { ...config, workspace: ws, enabledTools: toolNames }, opts.provider ? opts.provider(probe) : new MockProvider(probe), new SessionStore(sessDir),
+    AGENT, { ...config, workspace: ws, enabledTools: toolNames, sessionPolicy: { scope: opts.sessionScope ?? 'main' } }, opts.provider ? opts.provider(probe) : new MockProvider(probe), new SessionStore(sessDir),
     toolRegistry, new ToolPolicyEngine({ allow: toolNames, deny: opts.deny ?? [] }),
     new AuditLog(join(tmpdir(), `prompt-ws-${Math.random().toString(36).slice(2)}`)), new SkillRegistry(),
     new SkillExecutor(new SkillRegistry()), new PluginRegistry(), undefined, ke, undefined,
   );
   counting = true;
-  return { store, runtime, cfg, em, probe, updates, dirs: [dir, sessDir] };
+  return { store, runtime, cfg, em, probe, updates, queries, hold, dirs: [dir, sessDir] };
 }
 
 export const flushEnv = async (e: Env) => {
