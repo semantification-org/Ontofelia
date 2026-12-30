@@ -173,6 +173,7 @@ This document **extends** but does not **replace** the existing
 | `urn:<agent>:claims` | Provenance — orthogonal to cognitive modules, every module uses it |
 | `urn:<agent>:evidence` | Same |
 | `urn:<agent>:schema` | TBox extension — every module may register predicates |
+| `urn:<agent>:schema:user:<id>` | A non-owner's own predicate registrations (private) |
 | `urn:<agent>:conflicts` | Metacognition input — surfaced contradictions |
 | `urn:<agent>:inferred` | Reasoner materialisation target — feeds semantic LTM retrieval |
 | `urn:<agent>:session:<id>` | **Replaced** by `urn:<agent>:cog:working:<sessionId>:<cycleId>` topology |

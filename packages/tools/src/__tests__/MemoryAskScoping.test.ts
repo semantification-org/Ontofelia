@@ -101,4 +101,19 @@ describe('memory_ask scoping', () => {
       expect(JSON.stringify(rows)).not.toContain('BOBS-PRIVATE-NAME');
     }
   });
+  it('predicate labels come from the sender\'s own schema graph, never another user\'s', async () => {
+    const PET = 'urn:ontofelia:core#hasPet';
+    await insert(`urn:${AGENT}:user:alice`, `<${E}Cleo> <${PET}> "Rex" .`);
+    await insert(`urn:${AGENT}:user:bob`, `<${E}Cleo> <${PET}> "Tom" .`);
+    await insert(`urn:${AGENT}:schema:user:alice`, `<${PET}> <${LABEL}> "ALICE-PRIVATE-PREDICATE" .`);
+    await insert(`urn:${AGENT}:schema:user:bob`, `<${PET}> <${LABEL}> "BOB-PRIVATE-PREDICATE" .`);
+    const aliceRows = await ask('alice', { template: 'what_do_i_know_about', entity: 'Cleo' });
+    expect(aliceRows.map((r) => r.propertyLabel?.value)).toEqual(['ALICE-PRIVATE-PREDICATE']);
+    expect(JSON.stringify(aliceRows)).not.toContain('BOB-PRIVATE-PREDICATE');
+    const bobRows = await ask('bob', { template: 'what_do_i_know_about', entity: 'Cleo' });
+    expect(bobRows.map((r) => r.propertyLabel?.value)).toEqual(['BOB-PRIVATE-PREDICATE']);
+    // A sender with no own entry gets no label from either.
+    const carolRows = await ask('carol', { template: 'what_do_i_know_about', entity: 'Cleo' });
+    expect(JSON.stringify(carolRows)).not.toContain('PRIVATE-PREDICATE');
+  });
 });

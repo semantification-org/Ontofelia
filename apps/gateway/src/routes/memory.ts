@@ -44,6 +44,10 @@ function describeKnownGraph(uri: string): { role: string; agentId: string | null
     return { role: agentRole[0], agentId: PRIMARY_AGENT_ID, shared: false };
   }
 
+  if (uri.startsWith(`urn:${PRIMARY_AGENT_ID}:schema:user:`)) {
+    return { role: 'schema_user', agentId: PRIMARY_AGENT_ID, shared: false };
+  }
+
   if (uri.startsWith(`urn:${PRIMARY_AGENT_ID}:inferred:user:`)) {
     return { role: 'inferred_user', agentId: PRIMARY_AGENT_ID, shared: false };
   }
@@ -185,7 +189,7 @@ export default async function memoryRoutes(fastify: FastifyInstance, ctx: Gatewa
    * `httpReadableGraphs`, yields 403. The allowlist holds only graphs the agent
    * shows to every user anyway; the agent-wide graphs that carry other users'
    * data (claims, evidence, conflicts, episodic and the other cog graphs) and all
-   * user, inferred-user and session graphs are refused, whoever the caller is.
+   * user, schema-user, inferred-user and session graphs are refused, whoever the caller is.
    * The only credential is the gateway bearer token (see index.ts), which does
    * not identify a user, so no per-caller widening exists.
    *

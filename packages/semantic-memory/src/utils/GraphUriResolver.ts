@@ -84,6 +84,27 @@ export class GraphUriResolver {
   }
 
   /**
+   * Per-user schema extension — holds the predicates (IRI and label) that a
+   * non-owner user introduced at runtime. The name of a predicate can itself
+   * be private, so it must not land in the shared schema graph that every user
+   * can read. Deliberately NOT the user graph: a predicate label there would be
+   * mistaken for an entity label. Same shape as the per-user inferred graph.
+   */
+  static getUserSchemaGraph(agentId: string, userId: string): string {
+    return `urn:${agentId}:schema:user:${userId}`;
+  }
+
+  /**
+   * The schema graphs a given user may read: the shared one plus that user's
+   * own. Never another user's.
+   */
+  static getReadableSchemaGraphs(agentId: string, userId?: string): string[] {
+    const graphs = [GraphUriResolver.getSchemaGraph(agentId)];
+    if (userId) graphs.push(GraphUriResolver.getUserSchemaGraph(agentId, userId));
+    return graphs;
+  }
+
+  /**
    * The agent's approved ontology version (see `OntologyManager`). Holds
    * exactly the content of the active version, replaced wholesale on
    * approval and rollback, so it must not share a graph with the schema
