@@ -98,6 +98,18 @@ Response:
 
 `model`, `provider` and `usage` are optional; `fallbackModel` is present when the primary model returned empty and a fallback was used.
 
+If no model gave an answer (the model server is unreachable, times out, answers with an HTTP error, or returns an empty reply), the endpoint answers `502` instead of `200`:
+
+```json
+{
+  "error": "⚠️ The model did not respond (llama3.2): the model server could not be reached. Please try again or check the model settings.",
+  "code": "MODEL_UNAVAILABLE",
+  "sessionId": "uuid"
+}
+```
+
+`code` is `MODEL_UNAVAILABLE` or `MODEL_EMPTY_REPLY`. The text names the cause only in fixed words; the provider's own error text is never passed on. The same notice is stored as the assistant entry in the session transcript. With `autoFallback` left on and every fallback failing, the notice lists the models tried.
+
 ---
 
 ### Agents
@@ -600,3 +612,4 @@ API errors follow this format:
 | 413 | Payload too large (webhooks) |
 | 429 | Rate limited (knowledge deletion) |
 | 500 | Internal server error |
+| 502 | No model answered (`POST /api/chat`) |

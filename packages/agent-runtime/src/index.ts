@@ -41,6 +41,7 @@ import { summarizeGoal, orderGoals, isOpenGoal } from './cognitive/goalSummary.j
 import type { GoalSummary } from './cognitive/goalSummary.js';
 import type { EpisodeHit, EntityFact, ConflictDetector } from '@ontofelia/semantic-memory';
 import { FACTS_PER_ENTITY } from './cognitive/Comprehension.js';
+import { describeModelError, ModelCallError } from './modelErrors.js';
 
 // Initiative runtime (docs/initiative-architecture.md §5–§7). Re-exported so the
 // gateway composition root can construct and wire the service.
@@ -110,7 +111,14 @@ export interface AgentResponse {
   fallbackModel?: string;
   /** Inline buttons for Telegram keyboard */
   inlineButtons?: Array<{ text: string; callbackData: string }>;
+  /**
+   * Set when no model gave an answer. `text` then holds the readable notice for
+   * the user; `message` names the cause in safe words (never provider output).
+   */
+  error?: { code: 'MODEL_UNAVAILABLE' | 'MODEL_EMPTY_REPLY'; message: string };
 }
+
+export { describeModelError, ModelCallError } from './modelErrors.js';
 
 export type StreamChunk = 
   | { type: 'stream_start'; sessionId: string }
@@ -2468,12 +2476,37 @@ Users can use these commands:
 
         // Next provider call.
         this.emitDebug('llm_call', `LLM follow-up (round ${rounds})`, { messageCount: messages.length });
-        response = await this.provider.chat({
-          model: currentModel,
-          messages,
-          tools: this.getAllowedTools(session, envelope, resolvedWorkspace)
-        });
+        try {
+          response = await this.provider.chat({
+            model: currentModel,
+            messages,
+            tools: this.getAllowedTools(session, envelope, resolvedWorkspace)
+          });
+        } catch (followUpErr: unknown) {
+          throw new ModelCallError(followUpErr);
+        }
         this.emitDebug('llm_response', `LLM response round ${rounds} (${response.finishReason})`, { finishReason: response.finishReason, contentLength: response.content?.length || 0, toolCalls: response.toolCalls?.length || 0, usage: response.usage });
+      }
+
+      // With autoFallback off no other model is asked: the user gets a readable
+      // notice instead of an empty reply, and the notice is the transcript entry.
+      const noAnswer = Boolean(primaryError) || !response.content || response.content.trim().length === 0;
+      if (noAnswer && this.providerConfig?.autoFallback === false) {
+        const cause = describeModelError(primaryError);
+        const notice = `⚠️ The model did not respond (${currentModel}): ${cause}. Please try again or check the model settings.`;
+        await this.sessionStore.appendTranscript(session.sessionId, {
+          timestamp: new Date().toISOString(),
+          role: 'assistant',
+          content: notice,
+        });
+        this.emitDebug('final', `No model answer (${cause})`);
+        return {
+          text: notice,
+          sessionId: session.sessionId,
+          model: currentModel,
+          provider: this.provider.name,
+          error: { code: primaryError ? 'MODEL_UNAVAILABLE' : 'MODEL_EMPTY_REPLY', message: notice },
+        };
       }
 
       // Save assistant response
@@ -2541,6 +2574,10 @@ Users can use these commands:
           sessionId: session.sessionId,
           model: `${currentModel} (+ ${triedModels.length - 1} Fallbacks)`,
           provider: this.provider.name,
+          error: {
+            code: primaryError ? 'MODEL_UNAVAILABLE' : 'MODEL_EMPTY_REPLY',
+            message: `No models responded (${modelNames}): ${describeModelError(primaryError)}.`,
+          },
         };
       }
 
@@ -2820,6 +2857,23 @@ Users can use these commands:
       }
 
       this.emitDebug('final', `Stream complete (${finalContent.length} characters)`, { usage });
+
+      // autoFallback off: no other model is asked; the user gets a readable notice.
+      if ((primaryStreamError || finalContent.trim().length === 0) && this.providerConfig?.autoFallback === false) {
+        const cause = describeModelError(primaryStreamError);
+        const notice = `⚠️ The model did not respond (${currentModel}): ${cause}. Please try again or check the model settings.`;
+        // Partial text already streamed is kept; the notice follows it.
+        const noticeText = finalContent.length > 0 ? `\n\n${notice}` : notice;
+        yield { type: 'text_delta', content: noticeText };
+        const fullText = finalContent + noticeText;
+        await this.sessionStore.appendTranscript(session.sessionId, {
+          timestamp: new Date().toISOString(),
+          role: 'assistant',
+          content: fullText,
+        });
+        yield { type: 'stream_end', text: fullText, sessionId: session.sessionId, model: currentModel, provider: providerName, usage };
+        return;
+      }
 
       // Fallback: if streamed response is empty/errored and autoFallback is enabled
       if ((primaryStreamError || finalContent.trim().length === 0) && this.providerConfig?.autoFallback !== false) {
