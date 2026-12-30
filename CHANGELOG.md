@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrading
 - **Names registered before the update stay in `urn:<agent>:schema`; nothing is cleaned up automatically.** To check, read that graph (`GET /api/knowledge/graphs` lists it) and look for predicate names that only a non-owner could have introduced.
+### Fixed
+- **An unreachable model server is now reported.** With `provider.autoFallback: false`, a failed model call (server down, timeout, HTTP error, empty reply) used to give an empty reply. Chat now shows a readable notice naming the model and a safe cause, and no other model is called. The cause is a fixed phrase, never the provider's own error text.
+- **Behaviour change for API clients:** `POST /api/chat` now answers `502` with `{ error, code, sessionId }` instead of `200` when no model answered (this also covers `autoFallback` on with every fallback failing). Successful replies are unchanged.
 
 ## [0.1.1] - 2026-12-26
 
