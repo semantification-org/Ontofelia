@@ -163,7 +163,7 @@ No `apiKey` is needed. If your Ollama instance sits behind an authenticating rev
 
 - **Semantic memory depends on model quality.** Fact extraction (the SemanticParser) asks the LLM to return structured JSON. Larger models handle this reliably; small local models (e.g. 3B–8B) often return malformed or empty JSON, in which case Ontofelia stores **fewer or no facts** — chat still works, but the knowledge graph grows slowly or not at all. If memory matters to you, use the largest model your hardware can run.
 - **Tool calling** requires a model that supports it (check the model's page on ollama.com). Without tool support, `memory_store` and other agent tools won't be used.
-- **Auto-fallback defaults are OpenRouter models.** If the primary model returns an empty response and `autoFallback` is not disabled, the built-in fallback list (OpenRouter model IDs) is tried against your Ollama server and will simply fail. Set `autoFallback: false`, or set `fallbackModels` to local models you have pulled.
+- **Auto-fallback defaults are OpenRouter models.** If the primary model returns an empty response and `autoFallback` is not disabled, the built-in fallback list (OpenRouter model IDs) is tried against your Ollama server and will simply fail. Set `autoFallback: false`, or set `fallbackModels` to local models you have pulled. With `autoFallback: false` no other model is tried; if the Ollama server cannot be reached, times out or returns an empty reply, the chat shows a readable notice (for example "The model did not respond (llama3.2): the model server could not be reached.") and `POST /api/chat` answers `502`.
 
 ## Custom / Self-Hosted (OpenAI-Compatible)
 

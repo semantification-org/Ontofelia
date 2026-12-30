@@ -34,6 +34,18 @@ beforeEach(async () => {
 });
 
 describe('ontology_inspect', () => {
+  it('lists the sender\'s own schema graph, not another user\'s', async () => {
+    await insert(`urn:${AGENT}:schema:user:alice`, `<urn:t:aliceOnly> <${RDF_TYPE}> <${OWL}DatatypeProperty> .`);
+    await insert(`urn:${AGENT}:schema:user:bob`, `<urn:t:bobOnly> <${RDF_TYPE}> <${OWL}DatatypeProperty> .`);
+    const tool = new OntologyInspectTool(store as never);
+    const alice = (await tool.execute({}, ctx('alice'))).output as string;
+    expect(alice).toContain('urn:t:aliceOnly');
+    expect(alice).not.toContain('urn:t:bobOnly');
+    const bob = (await tool.execute({}, ctx('bob'))).output as string;
+    expect(bob).toContain('urn:t:bobOnly');
+    expect(bob).not.toContain('urn:t:aliceOnly');
+  });
+
   it('lists classes and properties from the shared ontology and the schema graph', async () => {
     await insert('urn:shared:ontology',
       `<urn:t:Widget> <${RDF_TYPE}> <${OWL}Class> ; <${RDFS}label> "Widget" .

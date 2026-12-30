@@ -342,8 +342,8 @@ for the Web UI.
       untouched. Tokens are estimated as characters / 4. The `[Recalled]` block
       has a hard cap (default 600), all cognitive blocks together another
       (default 1200); entries are cut whole, lowest score first (recalled) or
-      least important block first (total). Both are read per message from the
-      setup graph.
+      least important block first (total; the goal block is never cut). Both are
+      read per message from the setup graph.
 
 ### 10.1 Prompt assembler parameters (setup graph)
 
@@ -355,7 +355,7 @@ unparseable or out-of-range value falls back to the default.
 |---|---|---|
 | `salienceThreshold` | θ, the global-workspace cutoff, 0 to 1 | 0.5 |
 | `recalledTokenCap` | hard cap of the `[Recalled]` block, estimated tokens | 600 |
-| `promptTokenCap` | cap of all cognitive blocks together | 1200 |
+| `promptTokenCap` | cap of all cognitive blocks together (the goal block is never cut) | 1200 |
 
 Two flags choose the mode per message (both are on in a new install and off in
 an existing one until `/cog defaults apply`): `flagPromptShadow`

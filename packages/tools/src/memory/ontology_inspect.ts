@@ -24,12 +24,13 @@ export class OntologyInspectTool implements ToolDefinition {
     const type = args.type || 'all';
 
     // The ontology lives in named graphs only: the shared TBox plus the agent's
-    // approved ontology and its own schema graph. The default graph is empty on
+    // approved ontology, the shared schema graph and the acting sender's own schema
+    // graph. The default graph is empty on
     // the embedded store.
     const graphs = [
       SHARED_GRAPHS.ONTOLOGY,
       GraphUriResolver.getOntologyGraph(context.agentId),
-      GraphUriResolver.getSchemaGraph(context.agentId),
+      ...GraphUriResolver.getReadableSchemaGraphs(context.agentId, context.senderId || undefined),
     ];
     let graphValues: string;
     try {

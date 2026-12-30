@@ -668,11 +668,23 @@ export class KnowledgeEngine {
    * Without this, a single CV could spawn `worksAt` (admin TBox),
    * `worksat` (lowercased ad-hoc) and `works_at` as three separate
    * predicates that the reasoner cannot relate.
+   *
+   * With `privateUserId` the user's own schema graph is searched FIRST, then
+   * the shared sources. A predicate a non-owner registered keeps resolving to
+   * that user's IRI even if the owner later registers a label-equal one.
    */
   private async findPropertyByLabel(
     name: string,
     agentId: string,
+    privateUserId?: string,
   ): Promise<string | null> {
+    if (privateUserId) {
+      const own = await this.findPropertyInSchemaGraph(
+        name,
+        GraphUriResolver.getUserSchemaGraph(agentId, privateUserId),
+      );
+      if (own) return own;
+    }
     const needle = this.escapeLiteral(name.trim().toLowerCase());
     const schemaGraph = GraphUriResolver.getSchemaGraph(agentId);
     const tboxValues = this.graphValuesClause(this.tboxGraphsFor(agentId), '?tg');
@@ -709,6 +721,41 @@ export class KnowledgeEngine {
     return null;
   }
 
+  /** Label lookup (case-insensitive) in one schema graph. */
+  private async findPropertyInSchemaGraph(name: string, schemaGraph: string): Promise<string | null> {
+    const needle = this.escapeLiteral(name.trim().toLowerCase());
+    try {
+      const res = await this.triplestore.query(`
+        PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+        PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+        SELECT ?p WHERE {
+          GRAPH ${sparqlIri(schemaGraph)} {
+            ?p a rdf:Property ; rdfs:label ?l .
+          }
+          FILTER(LCASE(STR(?l)) = "${needle}")
+        }
+        ORDER BY ?p
+        LIMIT 1
+      `);
+      if (res.type === 'bindings' && res.bindings && res.bindings.length > 0) {
+        const p = res.bindings[0]['p'];
+        return p && p.type === 'uri' ? p.value : null;
+      }
+    } catch (e) {
+      console.warn(`[KnowledgeEngine] findPropertyInSchemaGraph query failed (label=${name}):`, e instanceof Error ? e.message : String(e));
+    }
+    return null;
+  }
+
+  /**
+   * The user whose private schema graph a fact's predicate lives in: every
+   * non-owner. `undefined` for the owner, whose new predicates go to the shared
+   * schema graph.
+   */
+  private privateSchemaUser(context: Pick<FactContext, 'isOwner' | 'userId'>): string | undefined {
+    return context.isOwner === true ? undefined : context.userId;
+  }
+
   /**
    * Resolve a property to its URI, registering it if it is new.
    *
@@ -722,11 +769,17 @@ export class KnowledgeEngine {
    *      `urn:<agent>:schema`. The shared TBox stays admin-only and is
    *      NEVER mutated here.
    *
+   * With `privateUserId` (a non-owner) both lookups also include that user's
+   * own schema graph, and a new predicate is registered THERE
+   * (`urn:<agent>:schema:user:<userId>`), never in the shared graph: the name
+   * of a predicate can be as private as the fact that uses it.
+   *
    * Returns `isNew: true` when the predicate was just registered.
    */
   async resolveProperty(
     name: string,
     agentId: string,
+    privateUserId?: string,
   ): Promise<{ uri: string; isNew: boolean }> {
     const uri = this.toPropertyUri(name);
 
@@ -741,16 +794,23 @@ export class KnowledgeEngine {
     }
 
     // 1. Reuse an existing property when a label match exists.
-    const labelMatch = await this.findPropertyByLabel(name, agentId);
+    const labelMatch = await this.findPropertyByLabel(name, agentId, privateUserId);
     if (labelMatch) return { uri: labelMatch, isNew: false };
 
     // 2. Known if defined in any graph — shared TBox or any agent schema graph.
-    const knownG = this.graphValuesClause(this.labelGraphsFor(agentId), '?g');
+    const knownGraphs = this.labelGraphsFor(agentId);
+    if (privateUserId) knownGraphs.push(GraphUriResolver.getUserSchemaGraph(agentId, privateUserId));
+    const knownG = this.graphValuesClause(knownGraphs, '?g');
     const isKnown = await this.triplestore.ask(`ASK { ${knownG} GRAPH ?g { ${sparqlIri(uri)} a ?type } }`);
     if (isKnown) return { uri, isNew: false };
 
-    // 3. Register the new predicate in the agent-local schema graph.
-    const schemaGraph = this.assertGraph(GraphUriResolver.getSchemaGraph(agentId));
+    // 3. Register the new predicate in the agent-local schema graph, or in the
+    //    user's own schema graph for a non-owner.
+    const schemaGraph = this.assertGraph(
+      privateUserId
+        ? GraphUriResolver.getUserSchemaGraph(agentId, privateUserId)
+        : GraphUriResolver.getSchemaGraph(agentId),
+    );
     await this.triplestore.update(`
       INSERT DATA {
         GRAPH ${sparqlIri(schemaGraph)} {
@@ -826,14 +886,15 @@ export class KnowledgeEngine {
   /**
    * Graphs a lookup (labels, types, property declarations) may read for the
    * given agent/user: the readable knowledge graphs (see `knowledgeGraphsFor`)
-   * plus the shared ontology and the agent schema graph, where predicate and
-   * class labels live. Never includes another user's graph.
+   * plus the shared ontology, the agent schema graph and the user's own schema
+   * graph, where predicate and class labels live. Never includes another
+   * user's graph.
    */
   private labelGraphsFor(agentId: string, userId?: string): string[] {
     return [
       ...this.knowledgeGraphsFor(agentId, userId),
       ...this.tboxGraphsFor(agentId),
-      GraphUriResolver.getSchemaGraph(agentId),
+      ...GraphUriResolver.getReadableSchemaGraphs(agentId, userId),
     ];
   }
 
@@ -1183,7 +1244,7 @@ export class KnowledgeEngine {
     }
     const subjectUri = this.toEntityUri(fact.subject);
     const predicateUri =
-      (await this.findPropertyByLabel(fact.predicate, agentId)) ??
+      (await this.findPropertyByLabel(fact.predicate, agentId, context ? this.privateSchemaUser(context) : undefined)) ??
       this.toPropertyUri(fact.predicate);
     const objectClause = isLiteral
       ? sparqlStringLiteral(fact.object)
@@ -1956,7 +2017,7 @@ export class KnowledgeEngine {
       );
       const predicateUri = BUILTIN_NAMESPACES.some(ns => this.toPropertyUri(fact.predicate).startsWith(ns))
         ? this.toPropertyUri(fact.predicate)
-        : (await this.findPropertyByLabel(fact.predicate, context.agentId)) ?? this.toPropertyUri(fact.predicate);
+        : (await this.findPropertyByLabel(fact.predicate, context.agentId, this.privateSchemaUser(context))) ?? this.toPropertyUri(fact.predicate);
       let objectTriple: string;
       if (fact.objectType === 'literal' || !fact.objectType) {
         objectTriple = sparqlStringLiteral(fact.object);
@@ -2174,7 +2235,7 @@ export class KnowledgeEngine {
     const builtinUri = this.toPropertyUri(fact.predicate);
     const predicateUri = BUILTIN_NAMESPACES.some(ns => builtinUri.startsWith(ns))
       ? builtinUri
-      : (await this.findPropertyByLabel(fact.predicate, context.agentId)) ?? builtinUri;
+      : (await this.findPropertyByLabel(fact.predicate, context.agentId, this.privateSchemaUser(context))) ?? builtinUri;
     const objectUri = fact.objectType === 'literal' || !fact.objectType
       ? fact.object
       : (await this.lookupEntityUri(fact.object, fact.objectType, targetGraph, undefined, scope)).uri;
@@ -2230,9 +2291,10 @@ export class KnowledgeEngine {
     if (subject.isNew) newEntities.push(subject.uri);
 
     // 2. Resolve property. A predicate that is new is registered in the
-    //    agent-local schema graph (the shared TBox stays admin-only). The
+    //    agent-local schema graph (the shared TBox stays admin-only); a
+    //    non-owner's one in that user's own schema graph. The
     //    fact is usable immediately — no proposal staging.
-    const predicate = await this.resolveProperty(fact.predicate, context.agentId);
+    const predicate = await this.resolveProperty(fact.predicate, context.agentId, this.privateSchemaUser(context));
     if (predicate.isNew) newProperties.push(predicate.uri);
 
     // 3. Resolve object (entity or literal)

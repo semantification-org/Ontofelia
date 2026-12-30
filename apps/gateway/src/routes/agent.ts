@@ -1,6 +1,7 @@
 import { FastifyInstance, FastifyRequest } from 'fastify';
 import type { GatewayContext } from '../context.js';
 import { ChannelType, MessageEnvelope, resolveAgentId } from '@ontofelia/core';
+import { ModelCallError } from '@ontofelia/agent-runtime';
 
 export default async function agentRoutes(fastify: FastifyInstance, ctx: GatewayContext) {
   const { agents, sessionStore, toolRegistry } = ctx;
@@ -34,7 +35,18 @@ export default async function agentRoutes(fastify: FastifyInstance, ctx: Gateway
       routingHints: { sessionId }
     };
 
-    const response = await agent.handleMessage(envelope);
+    let response;
+    try {
+      response = await agent.handleMessage(envelope);
+    } catch (err) {
+      if (err instanceof ModelCallError) {
+        return reply.code(502).send({ error: `The model did not respond: ${err.reason}.`, code: 'MODEL_UNAVAILABLE' });
+      }
+      throw err;
+    }
+    if (response.error) {
+      return reply.code(502).send({ error: response.error.message, code: response.error.code, sessionId: response.sessionId });
+    }
     return response;
   });
 

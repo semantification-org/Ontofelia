@@ -118,6 +118,16 @@ describe('GraphRegistry', () => {
       expect(registry.isAllowed('urn:default:user:owner')).toBe(false);
     });
 
+    it('accepts the per-user schema graph of a registered agent only', () => {
+      expect(registry.isAllowed('urn:ontofelia:schema:user:alice')).toBe(true);
+      expect(registry.describe('urn:ontofelia:schema:user:alice')).toMatchObject({
+        role: 'schema-user', agentId: 'ontofelia', parameterised: true,
+      });
+      expect(registry.isAllowed('urn:john:schema:user:alice')).toBe(false);
+      expect(registry.isAllowed('urn:ontofelia:schema:user:')).toBe(false);
+      expect(registry.listAllowed()).toContain('urn:ontofelia:schema:user:<userId>');
+    });
+
     it('rejects the non-concept inferred graph shape', () => {
       expect(registry.isAllowed('urn:ontofelia:agent:default:inferred')).toBe(false);
     });

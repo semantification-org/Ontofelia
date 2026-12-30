@@ -41,9 +41,9 @@ const USE_GRAPH_HINT = 'Use an explicit GRAPH <iri> pattern with one of the allo
  * The graphs one sender may read in a given session.
  *
  * Everyone: shared vocabulary (`urn:shared:{ontology,meta,shapes,world}`), the
- * agent's worldview and schema, the shared inferred graph, and the sender's own
- * user graph, own inferred graph and current session graph. Never another
- * user's.
+ * agent's worldview and shared schema, the shared inferred graph, and the
+ * sender's own user graph, own schema graph (predicates they introduced), own
+ * inferred graph and current session graph. Never another user's.
  *
  * Owner only: the agent's internal state (`self`, `skills`, `setup`,
  * `cog:meta`, `cog:procedural`, `cog:goals:*`, `cog:cycles:<session>`,
@@ -67,7 +67,7 @@ export function getQueryableGraphScope(
     SHARED_GRAPHS.SHAPES,
     SHARED_GRAPHS.WORLD,
     R.getWorldviewGraph(agentId),
-    R.getSchemaGraph(agentId),
+    ...R.getReadableSchemaGraphs(agentId, who.userId),
     ...R.getReadableInferredGraphs(agentId, who.userId),
   ];
   const prefixes: string[] = [];

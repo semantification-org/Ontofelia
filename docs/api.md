@@ -32,7 +32,7 @@ Returns gateway status, uptime, and component health.
 {
   "running": true,
   "uptime": 3600.5,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "bind": "loopback",
   "port": 18780,
   "agents": { "total": 1, "running": 1 },
@@ -61,7 +61,7 @@ Public health check (no auth required).
 #### `GET /api/version`
 
 ```json
-{ "version": "0.1.1", "build": "dev", "node": "v20.20.2", "platform": "linux" }
+{ "version": "0.1.2", "build": "dev", "node": "v20.20.2", "platform": "linux" }
 ```
 
 ---
@@ -97,6 +97,18 @@ Response:
 ```
 
 `model`, `provider` and `usage` are optional; `fallbackModel` is present when the primary model returned empty and a fallback was used.
+
+If no model gave an answer (the model server is unreachable, times out, answers with an HTTP error, or returns an empty reply), the endpoint answers `502` instead of `200`:
+
+```json
+{
+  "error": "⚠️ The model did not respond (llama3.2): the model server could not be reached. Please try again or check the model settings.",
+  "code": "MODEL_UNAVAILABLE",
+  "sessionId": "uuid"
+}
+```
+
+`code` is `MODEL_UNAVAILABLE` or `MODEL_EMPTY_REPLY`. The text names the cause only in fixed words; the provider's own error text is never passed on. The same notice is stored as the assistant entry in the session transcript. With `autoFallback` left on and every fallback failing, the notice lists the models tried.
 
 ---
 
@@ -292,7 +304,7 @@ Run a read-only SPARQL query. Same bearer-token authentication as the other `/ap
 - Only `SELECT` and `ASK` are accepted. The query must parse; otherwise `400`. `SERVICE` clauses are rejected with `400`.
 - Every triple pattern must be inside a `GRAPH <iri> { ... }` pattern, unless the query has a `FROM <iri>` clause that defines the default graph; otherwise `400`.
 - Only graphs on a closed allowlist may be named, in `GRAPH`, `FROM` or `FROM NAMED`; anything else is rejected with `403`, as are `GRAPH ?var` patterns. The allowlist holds the graphs the agent shows to every user anyway: `urn:shared:ontology`, `urn:shared:meta`, `urn:shared:shapes`, `urn:shared:world` and, per agent, `urn:<agent>:worldview`, `schema`, `inferred`, `self` and `skills`.
-- Refused for every caller: the graphs that collect data derived from every user's messages (`claims`, `evidence`, `conflicts`, `setup`, `urn:shared:claims`, `urn:shared:evidence`, `cog:episodic`, `cog:procedural`, `cog:meta`, `cog:goals:*`, `cog:cycles:*`, `cog:working:*`) and all per-user, per-user-inferred and per-session graphs (`urn:<agent>:user:*`, `urn:<agent>:inferred:user:*`, `urn:<agent>:session:*`). The bearer token does not identify a user, so no caller gets more.
+- Refused for every caller: the graphs that collect data derived from every user's messages (`claims`, `evidence`, `conflicts`, `setup`, `urn:shared:claims`, `urn:shared:evidence`, `cog:episodic`, `cog:procedural`, `cog:meta`, `cog:goals:*`, `cog:cycles:*`, `cog:working:*`) and all per-user, per-user-inferred, per-user-schema and per-session graphs (`urn:<agent>:user:*`, `urn:<agent>:inferred:user:*`, `urn:<agent>:schema:user:*`, `urn:<agent>:session:*`). The bearer token does not identify a user, so no caller gets more.
 - `SELECT` returns at most 1000 rows; `truncated` is `true` when more matched.
 - Queries have a deadline, `memory.sparqlTimeoutMs` (default `5000`, clamped to 100..60000 ms). A query that exceeds it is stopped and answered with `504` `{ "error": "Query exceeded the time limit of N ms" }`. With the embedded Oxigraph backend the query runs in a worker thread against a replica of the persisted dataset (reloaded when the data file changes), one query at a time, so a runaway query does not block the gateway; the deadline starts when evaluation starts, not while queued. With the on-disk Oxigraph store (`memory.oxigraphStore: "disk"`) the query runs on a native thread-pool task, with no replica and no queue; reads run concurrently and each has its own deadline. The caller gets the `504` at the deadline; the native evaluation is cancelled too, but it stops only when it next reads data, so a pure cross product can keep one thread-pool thread busy for a while after the `504`. Other backends run in process and cannot be interrupted (Fuseki aborts its request after 30 s).
 
@@ -600,3 +612,4 @@ API errors follow this format:
 | 413 | Payload too large (webhooks) |
 | 429 | Rate limited (knowledge deletion) |
 | 500 | Internal server error |
+| 502 | No model answered (`POST /api/chat`) |

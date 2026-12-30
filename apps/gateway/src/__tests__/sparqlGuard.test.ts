@@ -67,6 +67,7 @@ describe('sparqlGuard', () => {
       'SELECT * WHERE { GRAPH <urn:other:user:a> { ?s ?p ?o } }',
       'SELECT * WHERE { GRAPH <urn:other:session:a> { ?s ?p ?o } }',
       'SELECT * WHERE { GRAPH <urn:ontofelia:inferred:user:a> { ?s ?p ?o } }',
+      'SELECT * WHERE { GRAPH <urn:ontofelia:schema:user:a> { ?s ?p ?o } }',
     ]) {
       expect(check(q)?.status, q).toBe(403);
       expect(check(q)?.message, q).toMatch(/private graph/);
