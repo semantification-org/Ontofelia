@@ -7,16 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-30
+
+Security release. **Update if anyone other than the owner can talk to your agent.** Version 0.1.1 and
+earlier are affected. It also reports a model server that does not answer.
+
 ### Security
 - **Goal text can no longer open a section in the agent's instructions.** The label, success criterion and current step of a goal are now put into the prompt as one line each, without section headings. A leading sign (`-5 kg`, `> 100 visitors`) is kept. Before, a goal made from a conflicting fact copied the fact unchanged, so a line break and a fake heading in it looked like a part of the agent's own instructions. The same holds for the text that wakes the agent for a goal. Goals already stored are covered.
 - **Quoted text:** a section heading split by a line break inside its brackets is now also removed from recalled facts, earlier messages and notes.
 - **The name of a predicate a non-owner introduced stays private.** In 0.1.1 and earlier, when a person who is not the owner told the agent a fact with a predicate the agent did not know yet (for example `hasSecretIllness`), the fact was stored privately but the predicate's name was registered in the shared schema graph `urn:<agent>:schema`. Every user could read it there: through `memory_sparql`, `ontology_inspect`, the parser prompt and the HTTP SPARQL endpoint. Now a non-owner's new predicate is registered in that user's own graph `urn:<agent>:schema:user:<userId>`. Only that user can read it, and it is not exposed through the HTTP SPARQL endpoint. A predicate registered by the owner, or defined in the shared ontology, is still shared and is reused.
 
 ### Upgrading
-- **Names registered before the update stay in `urn:<agent>:schema`; nothing is cleaned up automatically.** To check, read that graph (`GET /api/knowledge/graphs` lists it) and look for predicate names that only a non-owner could have introduced.
-### Fixed
-- **An unreachable model server is now reported.** With `provider.autoFallback: false`, a failed model call (server down, timeout, HTTP error, empty reply) used to give an empty reply. Chat now shows a readable notice naming the model and a safe cause, and no other model is called. The cause is a fixed phrase, never the provider's own error text.
 - **Behaviour change for API clients:** `POST /api/chat` now answers `502` with `{ error, code, sessionId }` instead of `200` when no model answered (this also covers `autoFallback` on with every fallback failing). Successful replies are unchanged.
+- **Names registered before the update stay in `urn:<agent>:schema`; nothing is cleaned up automatically.** To check, read that graph (`GET /api/knowledge/graphs` lists it) and look for predicate names that only a non-owner could have introduced.
+
+### Fixed
+- **An unreachable model server is now reported.** With `provider.autoFallback: false`, a failed model call (server down, timeout, HTTP error, empty reply) used to give an empty reply. Chat now shows a readable notice naming the model and a short cause, and no other model is called.
 
 ## [0.1.1] - 2026-12-26
 

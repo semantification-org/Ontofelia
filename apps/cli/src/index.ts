@@ -37,7 +37,7 @@ if (!(globalThis as Record<symbol, boolean>)[GUARD]) {
   program
     .name('ontofelia')
     .description('Ontofelia Agent Ecosystem CLI')
-    .version('0.1.1');
+    .version('0.1.2');
 
   registerOnboardCommand(program);
   registerGatewayCommand(program);
